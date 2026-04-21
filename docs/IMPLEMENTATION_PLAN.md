@@ -84,9 +84,9 @@
 
 | # | Done | Task | Where / notes |
 |---|:----:|------|----------------|
-| F1 | ☐ | Worker: `nudge-scan` → Nudge path | [`workers/runner.py`](../backend/src/workers/runner.py) |
-| F2 | ☐ | Nudge caps: Valkey day counter + `nudge_log` uniqueness | [`agents/nodes/nudge.py`](../backend/src/agents/nodes/nudge.py), Valkey helpers |
-| F3 | ☐ | Quality loop: score &lt; 7 → one revision | [`agents/nodes/quality.py`](../backend/src/agents/nodes/quality.py) |
+| F1 | ☑ | Worker: `nudge-scan` → `cron_nudge` graph + `AgentRun` | [`workers/runner.py`](../backend/src/workers/runner.py), [`workers/nudge_job.py`](../backend/src/workers/nudge_job.py) |
+| F2 | ☑ | Nudge caps: Valkey `nudge_sent:{user}:{day}` (max 2) + `nudge_log` idempotency (`cron_nudge` / day) + savepoint on insert | [`agents/nodes/nudge.py`](../backend/src/agents/nodes/nudge.py) |
+| F3 | ☑ | Quality: score &lt; 7 → one revision for all channels **except** `cron_brief` (includes `cron_nudge`, web, telegram) | [`agents/nodes/quality.py`](../backend/src/agents/nodes/quality.py) |
 
 ---
 
@@ -123,6 +123,6 @@ flowchart LR
 - Backend dev: `make dev-backend` (from repo root [`Makefile`](../Makefile)).
 - Web dev: `make dev-web`.
 - Migrations: `make migrate` (includes `0003_daily_briefs` for cron brief storage).
-- Worker: `make worker` — requires `SQS_BRIEF_SCAN_URL` (and AWS creds / IAM role) to process brief jobs; `SQS_NUDGE_SCAN_URL` is consumed by a stub loop until Sprint 5.
+- Worker: `make worker` — `SQS_BRIEF_SCAN_URL` / `SQS_NUDGE_SCAN_URL` + AWS creds or IAM role; optional `user_id` in message body to target one user.
 - Evals: `cd backend && uv run --extra evals python -m evals.run_ragas` (optional `TAVILY_API_KEY` for research; DuckDuckGo works without it).
 - OpenAPI dump: `cd backend && uv run --extra dev python -m tools.dump_openapi` (then `cd web && npm run codegen`).

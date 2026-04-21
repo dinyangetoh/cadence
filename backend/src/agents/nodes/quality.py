@@ -42,7 +42,7 @@ async def quality_node(state: OrbitState, config: RunnableConfig) -> dict[str, A
         score = 7.5
         hint = None
     new_response = resp_text
-    if score < 7.0 and hint and state.get("channel") not in ("cron_brief", "cron_nudge"):
+    if score < 7.0 and hint and state.get("channel") != "cron_brief":
         rev = ChatOpenAI(
             model=resolved.model.replace("openai/", ""),
             temperature=0.4,

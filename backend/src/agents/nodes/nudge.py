@@ -9,11 +9,15 @@ from langchain_core.messages import SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from agents.state import OrbitState
-from db.models import Person
+from db.models import NudgeLog, Person
 from shared.models_registry import ModelRegistry, parse_model_overrides
 from shared.valkey import ValkeyClient
+
+NUDGE_KIND_CRON = "cron_nudge"
+MAX_NUDGES_SENT_PER_DAY = 2
 
 
 async def nudge_node(state: OrbitState, config: RunnableConfig) -> dict[str, Any]:
@@ -26,10 +30,18 @@ async def nudge_node(state: OrbitState, config: RunnableConfig) -> dict[str, Any
     vk: ValkeyClient | None = conf.get("valkey")
     today = dt.date.today()
     day_key = today.isoformat()
-    if vk:
-        count = await vk.incr_expire(f"nudges:{uid}:{day_key}", 86400)
-        if count > 2:
-            return {"response": None, "cost_usd": state.get("cost_usd", 0.0)}
+    cost_base = state.get("cost_usd", 0.0)
+
+    existing = await session.execute(
+        select(NudgeLog).where(
+            NudgeLog.user_id == uid,
+            NudgeLog.day == today,
+            NudgeLog.kind == NUDGE_KIND_CRON,
+        )
+    )
+    if existing.scalar_one_or_none():
+        return {"response": None, "cost_usd": cost_base}
+
     people_r = await session.execute(select(Person).where(Person.user_id == uid).limit(20))
     people = list(people_r.scalars().all())
     gaps = []
@@ -42,12 +54,13 @@ async def nudge_node(state: OrbitState, config: RunnableConfig) -> dict[str, Any
         model=resolved.model.replace("openai/", ""),
         temperature=0.2,
         api_key=conf.get("openai_api_key") or None,
+        model_kwargs={"response_format": {"type": "json_object"}},
     )
     system = SystemMessage(
         content=(
             "You decide if a gentle nudge is warranted. "
             'Return JSON only: {"should_fire": bool, "reason": string}\n'
-            f"Relationship gaps (overdue): {gaps or 'none listed'}"
+            f"Relationship gaps (overdue cadence): {gaps or 'none listed'}"
         )
     )
     out = await llm.ainvoke([system, "Should we nudge the user today?"])
@@ -57,13 +70,34 @@ async def nudge_node(state: OrbitState, config: RunnableConfig) -> dict[str, Any
         should = bool(data.get("should_fire", False))
     except json.JSONDecodeError:
         should = bool(gaps)
+    cost = cost_base + 0.00015
     if not should:
-        return {"response": None, "cost_usd": state.get("cost_usd", 0.0) + 0.0001}
+        return {"response": None, "cost_usd": cost}
+
+    if vk:
+        c = await vk.incr_expire(f"nudge_sent:{uid}:{day_key}", 86400)
+        if c > MAX_NUDGES_SENT_PER_DAY:
+            return {"response": None, "cost_usd": cost}
+
     msg = (
         f"Quick check-in: you wanted to stay closer to people who matter. "
         f"Maybe ping {gaps[0]}?" if gaps else "Hope you're having a good day — want to review your orbit?"
     )
+    try:
+        async with session.begin_nested():
+            session.add(
+                NudgeLog(
+                    user_id=uid,
+                    day=today,
+                    kind=NUDGE_KIND_CRON,
+                    payload={"text": msg},
+                )
+            )
+            await session.flush()
+    except IntegrityError:
+        return {"response": None, "cost_usd": cost}
+
     return {
         "response": msg,
-        "cost_usd": state.get("cost_usd", 0.0) + 0.0002,
+        "cost_usd": cost + 0.00005,
     }

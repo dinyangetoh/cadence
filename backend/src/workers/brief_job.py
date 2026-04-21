@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 from decimal import Decimal
 from uuid import UUID
 
@@ -15,6 +14,7 @@ from db.models import AgentRun, DailyBrief, User
 from db.session import get_session_factory
 from shared.google_calendar import build_calendar_snapshot
 from shared.settings import Settings
+from workers.sqs_util import parse_sqs_body
 
 log = structlog.get_logger()
 
@@ -89,23 +89,6 @@ async def run_daily_brief_for_user(
         log.info("brief_saved", user_id=str(user_id), run_id=run_id)
 
 
-def _parse_sqs_payload(raw: str) -> dict:
-    try:
-        outer = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    if isinstance(outer, dict) and "Message" in outer:
-        inner = outer["Message"]
-        if isinstance(inner, str):
-            try:
-                return json.loads(inner)
-            except json.JSONDecodeError:
-                return {}
-        if isinstance(inner, dict):
-            return inner
-    return outer if isinstance(outer, dict) else {}
-
-
 async def run_brief_from_sqs_body(
     *,
     graph,
@@ -113,7 +96,7 @@ async def run_brief_from_sqs_body(
     settings: Settings,
     raw_body: str,
 ) -> None:
-    body = _parse_sqs_payload(raw_body)
+    body = parse_sqs_body(raw_body)
     uid = body.get("user_id")
     target: list[UUID]
     if uid:

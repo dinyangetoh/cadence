@@ -11,6 +11,8 @@ from agents.graph import build_graph
 from api.auth.routes import router as auth_router
 from api.chat.routes import router as chat_router
 from api.dev.routes import router as dev_router
+from api.interactions.routes import router as interactions_router
+from api.people.routes import router as people_router
 from api.telegram.routes import router as telegram_router
 from shared.checkpoint_dsn import to_psycopg_dsn
 from shared.observability import apply_langsmith_env
@@ -72,6 +74,8 @@ def create_app() -> FastAPI:
     )
     app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(people_router)
+    app.include_router(interactions_router)
     app.include_router(telegram_router)
     app.include_router(dev_router)
 

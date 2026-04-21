@@ -1,36 +1,205 @@
 from __future__ import annotations
 
+import json
+import uuid
 from typing import Any
 from uuid import UUID
 
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import select
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from sqlalchemy import delete, select
 
 from agents.state import OrbitState
-from db.models import Person
+from db.models import EmbeddingRow, Person
+from db.repos.people import find_person_by_name_ci, relationship_health
+from shared.models_registry import ModelRegistry, parse_model_overrides
+
+_NS = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+
+
+def _turn_source_id(user_id: UUID, correlation_id: str) -> uuid.UUID:
+    return uuid.uuid5(_NS, f"{user_id}:{correlation_id}")
+
+
+async def _extract_people_from_message(
+    *,
+    message: str,
+    registry: ModelRegistry,
+    openai_key: str | None,
+    overrides: dict,
+    user_id: UUID,
+) -> list[dict[str, Any]]:
+    resolved = registry.get("memory", user_id=user_id, overrides=overrides)
+    model_id = resolved.model.replace("openai/", "")
+    llm = ChatOpenAI(
+        model=model_id,
+        temperature=0,
+        api_key=openai_key,
+        model_kwargs={"response_format": {"type": "json_object"}},
+    )
+    system = SystemMessage(
+        content=(
+            "From the user's message, extract people they mention in a relationship context "
+            "(friends, family, colleagues, someone they want to stay in touch with). "
+            "Output JSON: {\"people\": [{\"name\": string, \"relationship_type\": string, "
+            "\"notes_snippet\": string}]}. "
+            "relationship_type one of: friend, family, colleague, other. "
+            "Use empty people array if there are no clear relationship mentions."
+        )
+    )
+    resp = await llm.ainvoke([system, HumanMessage(content=message[:4000])])
+    raw = resp.content if isinstance(resp.content, str) else str(resp.content)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    people = data.get("people")
+    if not isinstance(people, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for p in people:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name", "")).strip()
+        if not name:
+            continue
+        out.append(
+            {
+                "name": name,
+                "relationship_type": str(p.get("relationship_type", "friend")).strip() or "friend",
+                "notes_snippet": (str(p.get("notes_snippet", "")).strip() or None),
+            }
+        )
+    return out
+
+
+async def _apply_person_upserts(
+    session,
+    user_id: UUID,
+    items: list[dict[str, Any]],
+) -> None:
+    for item in items:
+        name = item["name"]
+        existing = await find_person_by_name_ci(session, user_id, name)
+        rt = item.get("relationship_type", "friend")
+        if rt not in ("friend", "family", "colleague", "other"):
+            rt = "friend"
+        notes_snippet = item.get("notes_snippet")
+        if existing:
+            existing.relationship_type = rt
+            if notes_snippet:
+                prev = (existing.notes or "").strip()
+                existing.notes = f"{prev}\n{notes_snippet}".strip() if prev else notes_snippet
+        else:
+            session.add(
+                Person(
+                    user_id=user_id,
+                    name=name.strip(),
+                    relationship_type=rt,
+                    notes=notes_snippet,
+                )
+            )
 
 
 async def memory_node(state: OrbitState, config: RunnableConfig) -> dict[str, Any]:
     session = config["configurable"]["db"]
+    conf = config.get("configurable", {})
+    registry: ModelRegistry = conf["registry"]
     uid = UUID(state["user_id"])
-    result = await session.execute(select(Person).where(Person.user_id == uid).limit(50))
+    overrides = parse_model_overrides(conf.get("model_overrides"))
+    api_key = conf.get("openai_api_key") or None
+
+    msg = (state.get("incoming_message") or "").strip()
+    channel = state.get("channel", "web")
+    cost = state.get("cost_usd", 0.0)
+
+    correlation_id = state.get("correlation_id") or str(uuid.uuid4())
+    turn_id = _turn_source_id(uid, correlation_id)
+    recall_lines: list[str] = []
+
+    if msg and api_key and channel not in ("cron_brief", "cron_nudge"):
+        emb_model = registry.embedding_model().replace("openai/", "")
+        embedder = OpenAIEmbeddings(model=emb_model, api_key=api_key)
+        vec = await embedder.aembed_query(msg[:8000])
+        cost += 0.00002
+
+        await session.execute(
+            delete(EmbeddingRow).where(
+                EmbeddingRow.user_id == uid,
+                EmbeddingRow.source_type == "chat_turn",
+                EmbeddingRow.source_id == turn_id,
+            )
+        )
+        session.add(
+            EmbeddingRow(
+                user_id=uid,
+                source_type="chat_turn",
+                source_id=turn_id,
+                content=msg[:8000],
+                embedding=vec,
+            )
+        )
+
+        if len(msg) > 12:
+            extracted = await _extract_people_from_message(
+                message=msg,
+                registry=registry,
+                openai_key=api_key,
+                overrides=overrides,
+                user_id=uid,
+            )
+            if extracted:
+                await _apply_person_upserts(session, uid, extracted)
+            cost += 0.0002
+
+        await session.flush()
+
+        sim = await session.execute(
+            select(EmbeddingRow)
+            .where(
+                EmbeddingRow.user_id == uid,
+                EmbeddingRow.source_id != turn_id,
+            )
+            .order_by(EmbeddingRow.embedding.cosine_distance(vec))
+            .limit(4)
+        )
+        for row in sim.scalars().all():
+            if row.content and row.content.strip() != msg.strip():
+                recall_lines.append(f"- prior note: {row.content[:280]}")
+
+    result = await session.execute(select(Person).where(Person.user_id == uid).limit(80))
     people = list(result.scalars().all())
+
     if not people:
+        ctx = "No people in your orbit yet."
+        if recall_lines:
+            ctx += "\n" + "\n".join(recall_lines)
         return {
-            "relationship_context": "No people in your orbit yet.",
+            "relationship_context": ctx,
             "relevant_people": [],
+            "cost_usd": cost,
         }
+
     lines = []
     refs = []
     for p in people:
+        h = relationship_health(p)
         lines.append(
-            f"- {p.name} ({p.relationship_type}, priority {p.priority}), "
+            f"- {p.name} ({p.relationship_type}, priority {p.priority}, contact health: {h}), "
             f"cadence {p.contact_cadence_days}d, last contact: {p.last_contact_date or 'unknown'}"
         )
         if p.cultural_context:
             lines.append(f"  cultural context: {p.cultural_context[:200]}")
-        refs.append({"id": str(p.id), "name": p.name})
+        if p.notes:
+            lines.append(f"  notes: {p.notes[:200]}")
+        refs.append({"id": str(p.id), "name": p.name, "health": h})
+    if recall_lines:
+        lines.append("Similar past turns:")
+        lines.extend(recall_lines)
+
     return {
         "relationship_context": "\n".join(lines),
         "relevant_people": refs,
+        "cost_usd": cost,
     }

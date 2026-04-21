@@ -52,10 +52,10 @@
 
 | # | Done | Task | Where / notes |
 |---|:----:|------|----------------|
-| C1 | ☐ | Memory node: embed + write [`EmbeddingRow`](../backend/src/db/models.py), person upsert | [`agents/nodes/memory.py`](../backend/src/agents/nodes/memory.py) |
-| C2 | ☐ | REST `/people`, `/interactions` + Alembic `0002_*` if needed | `backend/src/api/rest/` or `api/people/`, repositories under `backend/src/db/` |
-| C3 | ☐ | Web: People / relationship list + health badges | `web/app/people/` |
-| C4 | ☐ | Concierge: populate `contextNeeded` + `reasoning`; verify in LangSmith | [`agents/nodes/concierge.py`](../backend/src/agents/nodes/concierge.py) |
+| C1 | ☑ | Memory node: embed + write [`EmbeddingRow`](../backend/src/db/models.py), person upsert | [`agents/nodes/memory.py`](../backend/src/agents/nodes/memory.py), [`db/repos/people.py`](../backend/src/db/repos/people.py) |
+| C2 | ☑ | REST `/people`, `/interactions` + Alembic `0002_*` | [`api/people/routes.py`](../backend/src/api/people/routes.py), [`api/interactions/routes.py`](../backend/src/api/interactions/routes.py), [`alembic/versions/0002_*`](../backend/alembic/versions/0002_indexes_embeddings_interactions.py) |
+| C3 | ☑ | Web: People / relationship list + health badges | [`web/app/people/page.tsx`](../web/app/people/page.tsx) |
+| C4 | ☑ | Concierge: `contextNeeded` + `reasoning` via structured output | [`agents/nodes/concierge.py`](../backend/src/agents/nodes/concierge.py) (`ConciergePlanOut`) |
 
 ---
 

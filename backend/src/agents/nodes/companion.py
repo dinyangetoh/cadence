@@ -24,6 +24,9 @@ async def companion_node(state: OrbitState, config: RunnableConfig) -> dict[str,
         api_key=conf.get("openai_api_key") or None,
     )
     ctx = state.get("relationship_context", "")
+    rs = (state.get("research_summary") or "").strip()
+    if rs:
+        ctx = f"{ctx}\n\nResearch summary (cite [n] from citations when relevant):\n{rs}"
     cites = state.get("research_citations") or []
     cite_block = ""
     if cites:

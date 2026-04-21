@@ -74,9 +74,9 @@
 
 | # | Done | Task | Where / notes |
 |---|:----:|------|----------------|
-| E1 | ☐ | Research: web search tool + RAG `research_kb` + citations | [`agents/nodes/research.py`](../backend/src/agents/nodes/research.py) |
-| E2 | ☐ | Companion → Research delegation (subgraph / conditional) | [`agents/graph.py`](../backend/src/agents/graph.py), companion node |
-| E3 | ☐ | RAGAS dataset + [`evals/run_ragas.py`](../backend/src/evals/run_ragas.py); **fail `backend.yml` if &lt; 0.80** | `backend/evals/datasets/` (or under `src/evals/`) |
+| E1 | ☑ | Research: web search (Tavily or DuckDuckGo) + ingest `research_kb` + vector RAG + citations + `research_summary` | [`agents/nodes/research.py`](../backend/src/agents/nodes/research.py), [`shared/web_search.py`](../backend/src/shared/web_search.py) |
+| E2 | ☑ | Companion ↔ Research: `research_triage` after memory + conditional to research; companion consumes `research_summary` | [`agents/graph.py`](../backend/src/agents/graph.py), [`agents/nodes/research_triage.py`](../backend/src/agents/nodes/research_triage.py), [`agents/nodes/companion.py`](../backend/src/agents/nodes/companion.py) |
+| E3 | ☑ | RAGAS golden set + [`evals/run_ragas.py`](../backend/src/evals/run_ragas.py); CI gate when `OPENAI_API_KEY` secret is set | [`evals/datasets/golden.jsonl`](../backend/src/evals/datasets/golden.jsonl), [`.github/workflows/backend.yml`](../.github/workflows/backend.yml) |
 
 ---
 
@@ -124,4 +124,5 @@ flowchart LR
 - Web dev: `make dev-web`.
 - Migrations: `make migrate` (includes `0003_daily_briefs` for cron brief storage).
 - Worker: `make worker` — requires `SQS_BRIEF_SCAN_URL` (and AWS creds / IAM role) to process brief jobs; `SQS_NUDGE_SCAN_URL` is consumed by a stub loop until Sprint 5.
+- Evals: `cd backend && uv run --extra evals python -m evals.run_ragas` (optional `TAVILY_API_KEY` for research; DuckDuckGo works without it).
 - OpenAPI dump: `cd backend && uv run --extra dev python -m tools.dump_openapi` (then `cd web && npm run codegen`).

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
 
     openai_api_key: str = ""
+    tavily_api_key: str = ""
     telegram_bot_token: str = ""
     telegram_webhook_secret: str = ""
     langsmith_api_key: str = ""

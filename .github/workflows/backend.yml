@@ -37,6 +37,11 @@ jobs:
       - name: Pytest
         run: uv run pytest -q
 
+      - name: RAGAS eval gate
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run --extra evals python -m evals.run_ragas
+
       - name: Docker build
         uses: docker/build-push-action@v6
         with:

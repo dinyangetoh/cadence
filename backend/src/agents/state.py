@@ -27,6 +27,7 @@ class OrbitState(TypedDict, total=False):
     calendar_snapshot: dict | None
     commitments_snapshot: list[dict]
     research_citations: list[dict]
+    research_summary: str
     messages: Annotated[list[BaseMessage], add_messages]
     response: str | None
     quality_score: float | None

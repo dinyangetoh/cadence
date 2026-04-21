@@ -1,0 +1,37 @@
+name: infra
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.0"
+
+      - name: fmt
+        run: terraform fmt -check -recursive
+        working-directory: infra/terraform
+
+      - name: init
+        run: terraform init -backend=false
+        working-directory: infra/terraform/envs/dev
+
+      - name: validate
+        run: terraform validate
+        working-directory: infra/terraform/envs/dev

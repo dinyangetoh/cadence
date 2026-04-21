@@ -1,0 +1,126 @@
+# SocialOrbit — execution checklist
+
+**Strategy:** Ship **Sprint 0 (Terraform + CI + Docker + ECS)** first so every later sprint has a real deploy target. In parallel, you can implement **Sprint 1 backend/web** against `docker-compose.dev.yml` and only switch API URLs when ALB is live.
+
+**Repo reality (ignore capstone doc paths that still say `socialorbit/` or `src.http`):**
+
+- Python packages live under [`backend/src/`](../backend/src/) — e.g. [`api/main.py`](../backend/src/api/main.py), [`agents/graph.py`](../backend/src/agents/graph.py), [`db/`](../backend/src/db/), [`shared/`](../backend/src/shared/).
+- App entry: `uvicorn api.main:app`. Worker entry: `python -m workers.runner`.
+
+---
+
+## Phase A — Sprint 0 (blocking for prod demo)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| A1 | ☑ | Default VPC data sources + Aurora Serverless v2 (pgvector) + SGs | [`infra/terraform/modules/aurora/`](../infra/terraform/modules/aurora/), [`envs/dev/`](../infra/terraform/envs/dev/) — run `terraform apply`; enable `vector` extension on DB post-apply |
+| A2 | ☑ | Valkey cluster (plan: 1 shard + 1 replica, `cache.t4g.micro`) | [`infra/terraform/modules/valkey/`](../infra/terraform/modules/valkey/) |
+| A3 | ☑ | ECR + ECS cluster + two services: `backend-web` (ALB), `backend-worker` | [`infra/terraform/modules/ecs/`](../infra/terraform/modules/ecs/) — web: `uvicorn`; worker: `python -m workers.runner` |
+| A4 | ☑ | ALB → `backend-web` target group, health `/health` | [`modules/ecs`](../infra/terraform/modules/ecs/main.tf) target group `/health` |
+| A5 | ☑ | S3 + CloudFront (OAC) for static `web/out` | [`infra/terraform/modules/s3-cdn/`](../infra/terraform/modules/s3-cdn/) |
+| A6 | ☑ | SQS: `brief-scan`, `nudge-scan`, `interaction-ingest` + DLQs | [`infra/terraform/modules/sqs/`](../infra/terraform/modules/sqs/) |
+| A7 | ☑ | EventBridge Scheduler → SQS (cron payloads per plan) | [`infra/terraform/modules/event-schedulers/`](../infra/terraform/modules/event-schedulers/) |
+| A8 | ☑ | GitHub OIDC IAM for deploy (no long-lived keys) | [`infra/terraform/modules/iam-oidc/`](../infra/terraform/modules/iam-oidc/) — set `github_org` in `tfvars` to create role; output `github_actions_role_arn` |
+| A9 | ☑ | CloudWatch / log groups / alarms (minimal) | [`infra/terraform/modules/observability/`](../infra/terraform/modules/observability/) |
+| A10 | ☑ | Backend **Dockerfile** + `.dockerignore` | [`backend/Dockerfile`](../backend/Dockerfile), [`backend/.dockerignore`](../backend/.dockerignore); `make docker-build` |
+| A11 | ☑ | CI: **`backend.yml`** — lint/test, build/push image, run migrate task, update ECS | [`.github/workflows/backend.yml`](../.github/workflows/backend.yml) — **push/ECS/migrate**: add OIDC + AWS steps when ready |
+| A12 | ☑ | CI: **`web.yml`** — `npm ci`, `next build`, sync `out/` to S3, invalidate CF | [`.github/workflows/web.yml`](../.github/workflows/web.yml) — **S3/CF sync**: add when credentials exist |
+| A13 | ☑ | CI: **`infra.yml`** — `terraform plan` on PR, apply on `main` | [`.github/workflows/infra.yml`](../.github/workflows/infra.yml) — extend with remote backend + `plan`/`apply` |
+| A14 | ☐ | Secrets: task defs pull from Secrets Manager / SSM (document ARNs) | Documented in [`infra/README.md`](../infra/README.md); ECS still uses env from Terraform — **migrate to Secrets Manager** next |
+| A15 | ☐ | Exit gate: HTTPS `/health` 200; worker logs show polling three queues; Valkey reachable from tasks | Manual smoke after first deploy + image push |
+
+---
+
+## Phase B — Sprint 1 (message loop + Inbox)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| B1 | ☑ | Telegram webhook route: verify secret token, `update_id` idempotency (Valkey) | [`api/telegram/routes.py`](../backend/src/api/telegram/routes.py), [`api/main.py`](../backend/src/api/main.py) |
+| B2 | ☑ | Telegram send path + link users (`telegram_id` on [`db/models.py`](../backend/src/db/models.py)) | [`shared/telegram_client.py`](../backend/src/shared/telegram_client.py), webhook job |
+| B3 | ☑ | **AsyncPostgresSaver**: wire LangGraph checkpointer (falls back to `MemorySaver` if DB down) | [`api/main.py`](../backend/src/api/main.py) lifespan + [`shared/checkpoint_dsn.py`](../backend/src/shared/checkpoint_dsn.py) |
+| B4 | ☑ | LangSmith: env + trace metadata/tags (`channel`, correlation id) | [`shared/observability.py`](../backend/src/shared/observability.py) `apply_langsmith_env`, [`agents/service.py`](../backend/src/agents/service.py) `ainvoke` config |
+| B5 | ☑ | Dev-only `POST /dev/agent/invoke` (404 when `env=production`) | [`api/dev/routes.py`](../backend/src/api/dev/routes.py) |
+| B6 | ☑ | Export **`openapi.json`** — commit or CI artifact; **`npm run codegen`** in [`web/package.json`](../web/package.json) | [`backend/openapi.json`](../backend/openapi.json), [`tools/dump_openapi.py`](../backend/src/tools/dump_openapi.py), [`web/src/lib/api-types.ts`](../web/src/lib/api-types.ts) |
+| B7 | ☑ | Web: login/signup pages calling `/auth/*` | `web/app/(auth)/login`, `signup` |
+| B8 | ☑ | Web: Inbox — create thread, post message, **EventSource** to `/chat/stream?run_id=` | [`web/app/inbox/page.tsx`](../web/app/inbox/page.tsx) |
+| B9 | ☑ | Web env: `NEXT_PUBLIC_API_URL` for static export fetches | [`web/.env.example`](../web/.env.example) |
+| B10 | ☐ | Exit gate: Telegram round-trip + Inbox SSE + same trace in LangSmith (`web` vs `telegram`) | Manual |
+
+---
+
+## Phase C — Sprint 2 (memory + graph)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| C1 | ☐ | Memory node: embed + write [`EmbeddingRow`](../backend/src/db/models.py), person upsert | [`agents/nodes/memory.py`](../backend/src/agents/nodes/memory.py) |
+| C2 | ☐ | REST `/people`, `/interactions` + Alembic `0002_*` if needed | `backend/src/api/rest/` or `api/people/`, repositories under `backend/src/db/` |
+| C3 | ☐ | Web: People / relationship list + health badges | `web/app/people/` |
+| C4 | ☐ | Concierge: populate `contextNeeded` + `reasoning`; verify in LangSmith | [`agents/nodes/concierge.py`](../backend/src/agents/nodes/concierge.py) |
+
+---
+
+## Phase D — Sprint 3 (brief + intelligence)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| D1 | ☐ | Worker: consume `brief-scan`, list users, invoke graph `channel=cron_brief` | [`workers/runner.py`](../backend/src/workers/runner.py) |
+| D2 | ☐ | Intelligence node: overdue scan + commitments + calendar snapshot | [`agents/nodes/intelligence.py`](../backend/src/agents/nodes/intelligence.py) |
+| D3 | ☐ | Google Calendar OAuth + store refresh token (KMS envelope per plan) | New `api/calendar/` or `api/oauth/` |
+| D4 | ☐ | Web: commitments + calendar connect + brief card | `web/app/commitments/`, etc. |
+
+---
+
+## Phase E — Sprint 4 (research + RAGAS)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| E1 | ☐ | Research: web search tool + RAG `research_kb` + citations | [`agents/nodes/research.py`](../backend/src/agents/nodes/research.py) |
+| E2 | ☐ | Companion → Research delegation (subgraph / conditional) | [`agents/graph.py`](../backend/src/agents/graph.py), companion node |
+| E3 | ☐ | RAGAS dataset + [`evals/run_ragas.py`](../backend/src/evals/run_ragas.py); **fail `backend.yml` if &lt; 0.80** | `backend/evals/datasets/` (or under `src/evals/`) |
+
+---
+
+## Phase F — Sprint 5 (nudge + quality)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| F1 | ☐ | Worker: `nudge-scan` → Nudge path | [`workers/runner.py`](../backend/src/workers/runner.py) |
+| F2 | ☐ | Nudge caps: Valkey day counter + `nudge_log` uniqueness | [`agents/nodes/nudge.py`](../backend/src/agents/nodes/nudge.py), Valkey helpers |
+| F3 | ☐ | Quality loop: score &lt; 7 → one revision | [`agents/nodes/quality.py`](../backend/src/agents/nodes/quality.py) |
+
+---
+
+## Phase G — Sprint 6 (demo polish)
+
+| # | Done | Task | Where / notes |
+|---|:----:|------|----------------|
+| G1 | ☐ | Inbox trace panel (plan + timeline + cost + LangSmith link) | `web/components/chat/`, SSE event types in [`agents/sse_bus.py`](../backend/src/agents/sse_bus.py) / service |
+| G2 | ☐ | SSE: reconnect / `Last-Event-ID` if you expose it | `web/src/lib/useEventStream.ts` |
+| G3 | ☐ | Settings UI: `model_overrides` → API | `web/app/settings/`, new backend routes |
+| G4 | ☐ | Rich **`tools/seed_demo.py`** + demo script | [`tools/seed_demo.py`](../backend/src/tools/seed_demo.py) |
+| G5 | ☐ | **`README.md`** (root), **`docs/EXECUTIVE_SUMMARY.md`**, diagrams, rehearsal checklist | `docs/`, root |
+
+---
+
+## Dependency flow
+
+```mermaid
+flowchart LR
+  A[Phase A Sprint0] --> B[Phase B Sprint1]
+  B --> C[Phase C Sprint2]
+  C --> D[Phase D Sprint3]
+  D --> E[Phase E Sprint4]
+  E --> F[Phase F Sprint5]
+  F --> G[Phase G Sprint6]
+```
+
+**Parallel track:** B1–B5 can start on localhost before A15 is green; B8–B10 need a public API URL (or tunnel) for Telegram webhook and real CF static hosting.
+
+---
+
+## Quick reference — commands
+
+- Backend dev: `make dev-backend` (from repo root [`Makefile`](../Makefile)).
+- Web dev: `make dev-web`.
+- Migrations: `make migrate`.
+- OpenAPI dump: `cd backend && uv run --extra dev python -m tools.dump_openapi` (then `cd web && npm run codegen`).

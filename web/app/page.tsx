@@ -13,6 +13,9 @@ export default function Home() {
           <Link href="/people">People</Link>
         </li>
         <li>
+          <Link href="/commitments">Commitments &amp; brief</Link>
+        </li>
+        <li>
           <Link href="/login">Log in</Link>
         </li>
         <li>

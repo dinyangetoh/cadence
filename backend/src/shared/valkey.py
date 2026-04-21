@@ -46,3 +46,7 @@ class ValkeyClient:
         if v == 1:
             await self._client.expire(key, ex)
         return v
+
+    async def delete(self, key: str) -> None:
+        await self.connect()
+        await self._client.delete(key)

@@ -5,16 +5,17 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from langgraph.checkpoint.memory import MemorySaver
 
-from agents.graph import build_graph
 from api.auth.routes import router as auth_router
+from api.briefs.routes import router as briefs_router
+from api.calendar.routes import router as calendar_router
 from api.chat.routes import router as chat_router
+from api.commitments.routes import router as commitments_router
 from api.dev.routes import router as dev_router
 from api.interactions.routes import router as interactions_router
 from api.people.routes import router as people_router
 from api.telegram.routes import router as telegram_router
-from shared.checkpoint_dsn import to_psycopg_dsn
+from shared.langgraph_runtime import build_langgraph_stack
 from shared.observability import apply_langsmith_env
 from shared.settings import get_settings
 from shared.valkey import ValkeyClient
@@ -31,27 +32,8 @@ async def lifespan(app: FastAPI):
     await vk.connect()
     app.state.valkey = vk
 
-    dsn = to_psycopg_dsn(s.database_url)
-    pg_cp_conn = None
-    checkpointer = None
-    try:
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-        from psycopg import AsyncConnection
-        from psycopg.rows import dict_row
-
-        pg_cp_conn = await AsyncConnection.connect(
-            dsn, autocommit=True, prepare_threshold=0, row_factory=dict_row
-        )
-        checkpointer = AsyncPostgresSaver(conn=pg_cp_conn)
-        await checkpointer.setup()
-    except Exception:
-        log.exception("checkpoint_postgres_unavailable_using_memory")
-        if pg_cp_conn is not None:
-            await pg_cp_conn.close()
-            pg_cp_conn = None
-        checkpointer = MemorySaver()
-
-    app.state.graph = build_graph(checkpointer=checkpointer)
+    graph, pg_cp_conn = await build_langgraph_stack(s)
+    app.state.graph = graph
     app.state.checkpoint_pg_conn = pg_cp_conn
 
     yield
@@ -76,6 +58,9 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(people_router)
     app.include_router(interactions_router)
+    app.include_router(commitments_router)
+    app.include_router(briefs_router)
+    app.include_router(calendar_router)
     app.include_router(telegram_router)
     app.include_router(dev_router)
 

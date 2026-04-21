@@ -63,10 +63,10 @@
 
 | # | Done | Task | Where / notes |
 |---|:----:|------|----------------|
-| D1 | ☐ | Worker: consume `brief-scan`, list users, invoke graph `channel=cron_brief` | [`workers/runner.py`](../backend/src/workers/runner.py) |
-| D2 | ☐ | Intelligence node: overdue scan + commitments + calendar snapshot | [`agents/nodes/intelligence.py`](../backend/src/agents/nodes/intelligence.py) |
-| D3 | ☐ | Google Calendar OAuth + store refresh token (KMS envelope per plan) | New `api/calendar/` or `api/oauth/` |
-| D4 | ☐ | Web: commitments + calendar connect + brief card | `web/app/commitments/`, etc. |
+| D1 | ☑ | Worker: consume `brief-scan`, list users, invoke graph `channel=cron_brief` | [`workers/runner.py`](../backend/src/workers/runner.py), [`workers/brief_job.py`](../backend/src/workers/brief_job.py) |
+| D2 | ☑ | Intelligence node: overdue scan + commitments + calendar snapshot | [`agents/nodes/intelligence.py`](../backend/src/agents/nodes/intelligence.py) |
+| D3 | ☑ | Google Calendar OAuth + encrypted refresh token (Fernet via `calendar_fernet_key`; use KMS-wrapped key in prod) | [`api/calendar/routes.py`](../backend/src/api/calendar/routes.py), [`shared/google_calendar.py`](../backend/src/shared/google_calendar.py), [`shared/calendar_tokens.py`](../backend/src/shared/calendar_tokens.py) |
+| D4 | ☑ | Web: commitments + calendar connect + brief card | [`web/app/commitments/page.tsx`](../web/app/commitments/page.tsx), [`api/commitments/routes.py`](../backend/src/api/commitments/routes.py), [`api/briefs/routes.py`](../backend/src/api/briefs/routes.py) |
 
 ---
 
@@ -122,5 +122,6 @@ flowchart LR
 
 - Backend dev: `make dev-backend` (from repo root [`Makefile`](../Makefile)).
 - Web dev: `make dev-web`.
-- Migrations: `make migrate`.
+- Migrations: `make migrate` (includes `0003_daily_briefs` for cron brief storage).
+- Worker: `make worker` — requires `SQS_BRIEF_SCAN_URL` (and AWS creds / IAM role) to process brief jobs; `SQS_NUDGE_SCAN_URL` is consumed by a stub loop until Sprint 5.
 - OpenAPI dump: `cd backend && uv run --extra dev python -m tools.dump_openapi` (then `cd web && npm run codegen`).

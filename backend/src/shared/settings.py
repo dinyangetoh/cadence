@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     langsmith_project: str = "socialorbit"
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
-    google_oauth_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    google_oauth_redirect_uri: str = "http://localhost:8000/calendar/google/callback"
+    calendar_oauth_success_redirect: str = "http://localhost:3000/commitments?calendar=connected"
+    calendar_fernet_key: str = ""
 
     cors_origins: str = "http://localhost:3000"
 

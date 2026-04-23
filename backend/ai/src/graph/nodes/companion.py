@@ -1,33 +1,21 @@
 from __future__ import annotations
 
 import datetime as dt
-import re
 from typing import Any
 from uuid import UUID
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from db.models import Commitment
 from engine.sse import emit
+from graph.book_context import build_book_view
+from graph.companion_tools import build_companion_tool_list
 from graph.state import CadenceState, user_message
 from prompts.companion import companion_system
 from prompts.intelligence import brief_shape_ok
 from shared.models_registry import ModelRegistry, parse_model_overrides
-
-_EXPLICIT_COMMITMENT = re.compile(
-    r"(?is)\b("
-    r"add\s+as\s+(a\s+)?commitment\b|"
-    r"add\s+(a\s+)?commitment\b|"
-    r"create\s+(a\s+)?commitment\b|"
-    r"record\s+(a\s+)?commitment\b|"
-    r"new\s+commitment\b|"
-    r"commitment\s*:\s*\S+"
-    r")"
-)
 
 
 def _plan_requests_intelligence(state: CadenceState) -> bool:
@@ -61,11 +49,22 @@ def _brief_followup_block(state: CadenceState) -> str:
     )
 
 
-def _explicit_commitment_request(text: str) -> bool:
-    t = (text or "").strip()
-    if not t:
-        return False
-    return bool(_EXPLICIT_COMMITMENT.search(t))
+def _cite_block_from_state(state: CadenceState) -> str:
+    cites = state.get("research_citations") or []
+    if not cites:
+        return ""
+    return "\nCitations:\n" + "\n".join(
+        f"[{i+1}] {c.get('title', '')} — {c.get('url', '')}" for i, c in enumerate(cites)
+    )
+
+
+def _relationship_block_from_state(state: CadenceState, relationship_ctx: str) -> str:
+    ctx = relationship_ctx
+    ctx = f"{ctx}{_brief_followup_block(state)}"
+    rs = (state.get("research_summary") or "").strip()
+    if rs:
+        ctx = f"{ctx}\n\nResearch summary (cite [n] from citations when relevant):\n{rs}"
+    return ctx
 
 
 def _chunk_text_delta(content: Any) -> list[str]:
@@ -103,68 +102,9 @@ async def _emit_chunked_deltas(text: str, sse_run_id: str | None, step: int = 96
         await emit(sse_run_id, "assistant_delta", {"delta": text[i : i + step]})
 
 
-def _build_create_commitment_tool(
-    *,
-    session: Any,
-    user_id: UUID,
-    incoming: str,
-    sse_run_id: str | None,
-) -> StructuredTool:
-    class CreateCommitmentArgs(BaseModel):
-        title: str = Field(description="Concrete commitment title (what to do).")
-        due_date: str | None = Field(
-            default=None,
-            description="Optional due date as YYYY-MM-DD; omit if unknown.",
-        )
-        priority: str | None = Field(default="medium", description="One of: low, medium, high.")
-        notes: str | None = Field(default=None, description="Optional short notes.")
-
-    async def _create_commitment(
-        title: str,
-        due_date: str | None = None,
-        priority: str | None = "medium",
-        notes: str | None = None,
-    ) -> str:
-        if not _explicit_commitment_request(incoming):
-            return (
-                "Skipped: user message was not an explicit commitment request. "
-                "Reply in natural language; use [PENDING_COMMIT:title] only if a soft confirm is appropriate."
-            )
-        raw_title = (title or "").strip()
-        if not raw_title:
-            return "Error: title is empty."
-        pr = (priority or "medium").lower()
-        if pr not in ("low", "medium", "high"):
-            pr = "medium"
-        due: dt.date | None = None
-        if due_date:
-            ds = str(due_date).strip()[:32]
-            try:
-                due = dt.date.fromisoformat(ds)
-            except ValueError:
-                due = None
-        row = Commitment(
-            user_id=user_id,
-            title=raw_title[:512],
-            type="personal",
-            priority=pr,
-            due_date=due,
-            notes=(notes or None),
-        )
-        session.add(row)
-        await session.flush()
-        if sse_run_id:
-            await emit(sse_run_id, "commitment_created", {"id": str(row.id), "title": row.title})
-        return f"Created commitment {row.id} (status open). Mention it briefly in your reply."
-
-    return StructuredTool.from_function(
-        name="create_commitment",
-        description=(
-            "Persist a new open commitment. Only when the user explicitly asked to add/create/record "
-            "a commitment with a clear task; otherwise the tool will refuse."
-        ),
-        coroutine=_create_commitment,
-        args_schema=CreateCommitmentArgs,
+def _person_book_fields_updated_ok(trace: list[dict[str, Any]]) -> bool:
+    return any(
+        e.get("tool_name") == "update_person_book_fields" and e.get("ok") is True for e in trace
     )
 
 
@@ -177,31 +117,42 @@ async def _companion_with_optional_tools(
     session: Any,
     uid: UUID,
     sse_run_id: str | None,
-) -> tuple[str, float]:
+    state: CadenceState,
+) -> tuple[str, float, list[dict[str, Any]], dict[str, Any] | None]:
     extra = 0.0
-    base = [system, *history, HumanMessage(content=msg)] if history else [system, HumanMessage(content=msg)]
-    if not _explicit_commitment_request(msg):
-        text = await _stream_llm_text(llm, base, sse_run_id)
-        return text, extra
+    trace: list[dict[str, Any]] = []
+    correlation_id = (state.get("correlation_id") or "").strip() or "unknown"
+    plan = state.get("execution_plan") if isinstance(state.get("execution_plan"), dict) else None
 
-    tool = _build_create_commitment_tool(
+    tools = build_companion_tool_list(
         session=session,
         user_id=uid,
-        incoming=msg,
+        incoming_message=msg,
         sse_run_id=sse_run_id,
+        correlation_id=correlation_id,
+        execution_plan=plan,
+        trace=trace,
     )
-    bound = llm.bind_tools([tool], parallel_tool_calls=False)
+    base = [system, *history, HumanMessage(content=msg)] if history else [system, HumanMessage(content=msg)]
+
+    if not tools:
+        text = await _stream_llm_text(llm, base, sse_run_id)
+        return text, extra, [], None
+
+    bound = llm.bind_tools(tools, parallel_tool_calls=False)
     ai = await bound.ainvoke(base)
     extra += 0.0002
     conv: list[Any] = base + [ai]
+    tools_by_name = {t.name: t for t in tools}
+
     if not ai.tool_calls:
         c = ai.content
         if isinstance(c, str) and c.strip():
             text = c.strip()
             await _emit_chunked_deltas(text, sse_run_id)
-            return text, extra
+            return text, extra, trace, None
         text = await _stream_llm_text(llm, base, sse_run_id)
-        return text, extra
+        return text, extra, trace, None
 
     guard = 0
     while ai.tool_calls and guard < 8:
@@ -209,17 +160,46 @@ async def _companion_with_optional_tools(
         for tc in ai.tool_calls:
             name = tc.get("name")
             tid = tc.get("id") or ""
-            if name != "create_commitment":
+            tool = tools_by_name.get(str(name))
+            if tool is None:
                 conv.append(ToolMessage(content="Unsupported tool.", tool_call_id=tid))
+                trace.append(
+                    {
+                        "tool_name": str(name),
+                        "ok": False,
+                        "error": "unsupported",
+                        "person_id": None,
+                        "commitment_id": None,
+                    }
+                )
                 continue
             args = tc.get("args") or {}
+            if isinstance(args, BaseModel):
+                args = args.model_dump()
             out = await tool.ainvoke(args)
             conv.append(ToolMessage(content=str(out), tool_call_id=tid))
         ai = await bound.ainvoke(conv)
         extra += 0.0002
         conv.append(ai)
+
+    refreshed: tuple[str, list[dict[str, Any]]] | None = None
+    if _person_book_fields_updated_ok(trace):
+        refreshed = await build_book_view(session, uid, recall_lines=None)
+        fresh_ctx, _fresh_refs = refreshed
+        cite = _cite_block_from_state(state)
+        block = _relationship_block_from_state(state, fresh_ctx)
+        rev = (state.get("revision_hint") or "").strip()
+        content = companion_system(context_block=block, cite_block=cite)
+        if rev:
+            content = f"{content}\n\nQuality review asked for this revision: {rev}"
+        conv[0] = SystemMessage(content=content)
+
     text = await _stream_llm_text(llm, conv, sse_run_id)
-    return text, extra
+    ctx_updates: dict[str, Any] | None = None
+    if refreshed is not None:
+        fc, fr = refreshed
+        ctx_updates = {"relationship_context": fc, "relevant_people": fr}
+    return text, extra, trace, ctx_updates
 
 
 async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
@@ -236,16 +216,8 @@ async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[st
         api_key=conf.get("openai_api_key") or None,
     )
     ctx = state.get("relationship_context", "")
-    ctx = f"{ctx}{_brief_followup_block(state)}"
-    rs = (state.get("research_summary") or "").strip()
-    if rs:
-        ctx = f"{ctx}\n\nResearch summary (cite [n] from citations when relevant):\n{rs}"
-    cites = state.get("research_citations") or []
-    cite_block = ""
-    if cites:
-        cite_block = "\nCitations:\n" + "\n".join(
-            f"[{i+1}] {c.get('title', '')} — {c.get('url', '')}" for i, c in enumerate(cites)
-        )
+    ctx = _relationship_block_from_state(state, ctx)
+    cite_block = _cite_block_from_state(state)
     rev = (state.get("revision_hint") or "").strip()
     base = companion_system(context_block=ctx, cite_block=cite_block)
     if rev:
@@ -266,8 +238,9 @@ async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[st
             "from_companion_chain": True,
             "messages": [AIMessage(content=text)],
             "cost_usd": state.get("cost_usd", 0.0) + 0.0002,
+            "companion_tool_trace": [],
         }
-    text, extra = await _companion_with_optional_tools(
+    text, extra, tool_trace, ctx_updates = await _companion_with_optional_tools(
         llm=llm,
         system=system,
         history=history,
@@ -275,10 +248,16 @@ async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[st
         session=session,
         uid=uid,
         sse_run_id=sse_run_id,
+        state=state,
     )
-    return {
+    out: dict[str, Any] = {
         "response": text,
         "from_companion_chain": True,
         "messages": [user_message(msg), AIMessage(content=text)],
         "cost_usd": state.get("cost_usd", 0.0) + 0.0002 + extra,
+        "companion_tool_trace": tool_trace,
     }
+    if ctx_updates:
+        out["relationship_context"] = ctx_updates["relationship_context"]
+        out["relevant_people"] = ctx_updates["relevant_people"]
+    return out

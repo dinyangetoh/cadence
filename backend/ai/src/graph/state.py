@@ -42,6 +42,7 @@ class CadenceState(TypedDict, total=False):
     needs_research: bool
     research_confirm_with_user: bool | None
     langsmith_run_url: str | None
+    companion_tool_trace: list[dict]
 
 
 def user_message(text: str) -> HumanMessage:

@@ -142,6 +142,15 @@ export function InboxPage() {
       commitment_created: () => {
         dispatch(cadenceApi.util.invalidateTags([{ type: "Commitment", id: "LIST" }]));
       },
+      person_updated: () => {
+        dispatch(cadenceApi.util.invalidateTags([{ type: "Person", id: "LIST" }]));
+      },
+      tool_executed: (data: unknown) => {
+        if (process.env.NODE_ENV === "development") {
+          // eslint-disable-next-line no-console -- dev-only companion tool trace
+          console.debug("[cadence] tool_executed", data);
+        }
+      },
       final: (data: unknown) => {
         awaitingHitlRef.current = false;
         setStreamingReply("");

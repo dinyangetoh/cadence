@@ -21,6 +21,11 @@ def relationship_health(person: Person, today: dt.date | None = None) -> str:
     return "overdue"
 
 
+async def find_person_by_id(session: AsyncSession, user_id: UUID, person_id: UUID) -> Person | None:
+    r = await session.execute(select(Person).where(Person.user_id == user_id, Person.id == person_id))
+    return r.scalar_one_or_none()
+
+
 async def find_person_by_name_ci(session: AsyncSession, user_id: UUID, name: str) -> Person | None:
     n = name.strip()
     if not n:

@@ -12,7 +12,8 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from sqlalchemy import delete, select
 
 from db.models import EmbeddingRow, Person
-from db.repos.people import find_person_by_name_ci, relationship_health
+from db.repos.people import find_person_by_name_ci
+from graph.book_context import build_book_view
 from graph.state import CadenceState
 from prompts.memory import PEOPLE_EXTRACTION_SYSTEM
 from shared.models_registry import ModelRegistry, parse_model_overrides
@@ -219,49 +220,9 @@ async def memory_node(state: CadenceState, config: RunnableConfig) -> dict[str, 
             if row.content and row.content.strip() != msg.strip():
                 recall_lines.append(f"- prior note: {row.content[:280]}")
 
-    result = await session.execute(select(Person).where(Person.user_id == uid).limit(80))
-    people = list(result.scalars().all())
-
-    if not people:
-        ctx = "No people in your orbit yet."
-        if recall_lines:
-            ctx += "\n" + "\n".join(recall_lines)
-        return {
-            "relationship_context": ctx,
-            "relevant_people": [],
-            "cost_usd": cost,
-        }
-
-    lines = []
-    refs = []
-    for p in people:
-        h = relationship_health(p)
-        aum = getattr(p, "aum_usd", None)
-        risk = getattr(p, "risk_level", None)
-        life = getattr(p, "life_event_notes", None)
-        extra = []
-        if aum is not None:
-            extra.append(f"AUM ~${float(aum):,.0f}")
-        if risk:
-            extra.append(f"book risk: {risk}")
-        suffix = f" ({', '.join(extra)})" if extra else ""
-        lines.append(
-            f"- {p.name} ({p.relationship_type}, priority {p.priority}, contact health: {h}){suffix}, "
-            f"cadence {p.contact_cadence_days}d, last contact: {p.last_contact_date or 'unknown'}"
-        )
-        if life:
-            lines.append(f"  life events / context: {str(life)[:280]}")
-        if p.cultural_context:
-            lines.append(f"  cultural context: {p.cultural_context[:200]}")
-        if p.notes:
-            lines.append(f"  notes: {p.notes[:200]}")
-        refs.append({"id": str(p.id), "name": p.name, "health": h})
-    if recall_lines:
-        lines.append("Similar past turns:")
-        lines.extend(recall_lines)
-
+    ctx, refs = await build_book_view(session, uid, recall_lines=recall_lines or None)
     return {
-        "relationship_context": "\n".join(lines),
+        "relationship_context": ctx,
         "relevant_people": refs,
         "cost_usd": cost,
     }

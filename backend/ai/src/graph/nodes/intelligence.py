@@ -102,8 +102,12 @@ async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict
     else:
         cal_lines = str(cal_note.get("note") or cal_note)
 
+    today_iso = today.isoformat()
+    today_label = today.strftime("%A, %B %d, %Y")
     system = SystemMessage(
         content=intelligence_system(
+            today_iso=today_iso,
+            today_label=today_label,
             overdue=chr(10).join(overdue) or "None",
             due_soon=chr(10).join(due_soon) or "None",
             unknown_contact=chr(10).join(unknown_contact) or "None",
@@ -112,14 +116,20 @@ async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict
             cal_lines=cal_lines,
         )
     )
-    out = await llm.ainvoke([system, "Generate today's brief from this snapshot."])
+    gen_user = (
+        f"Generate today's brief from this snapshot. Today's date is {today_iso} ({today_label}). "
+        "Do not use any other calendar date."
+    )
+    out = await llm.ainvoke([system, gen_user])
     text = out.content if isinstance(out.content, str) else str(out.content)
     text = text.strip()
     cost = state.get("cost_usd", 0.0) + 0.0002
     ch = state.get("channel")
     needs_brief_shape = ch == "cron_brief" or (ch == "web" and _should_persist_web_brief(state))
     if needs_brief_shape and text and not brief_shape_ok(text):
-        repair = await llm.ainvoke([system, brief_repair_user_message(invalid_draft=text)])
+        repair = await llm.ainvoke(
+            [system, brief_repair_user_message(invalid_draft=text, today_iso=today_iso, today_label=today_label)]
+        )
         text2 = repair.content if isinstance(repair.content, str) else str(repair.content)
         text = text2.strip()
         cost += 0.0002

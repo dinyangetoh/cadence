@@ -15,6 +15,7 @@ from db.models import Commitment
 from engine.sse import emit
 from graph.state import CadenceState, user_message
 from prompts.companion import companion_system
+from prompts.intelligence import brief_shape_ok
 from shared.models_registry import ModelRegistry, parse_model_overrides
 
 _EXPLICIT_COMMITMENT = re.compile(
@@ -26,6 +27,37 @@ _EXPLICIT_COMMITMENT = re.compile(
     r"commitment\s*:\s*\S+"
     r")"
 )
+
+
+def _plan_requests_intelligence(state: CadenceState) -> bool:
+    plan = state.get("execution_plan") or {}
+    if not isinstance(plan, dict):
+        return False
+    seq = plan.get("sequence") or []
+    agents = plan.get("agentsRequired") or []
+    if not isinstance(seq, list):
+        seq = []
+    if not isinstance(agents, list):
+        agents = []
+    return "intelligence" in seq or "intelligence" in agents
+
+
+def _brief_followup_block(state: CadenceState) -> str:
+    draft = (state.get("response") or "").strip()
+    if not draft:
+        return ""
+    if not (_plan_requests_intelligence(state) or brief_shape_ok(draft)):
+        return ""
+    today = dt.date.today()
+    iso = today.isoformat()
+    label = today.strftime("%A, %B %d, %Y")
+    return (
+        f"\n\nAuthoritative today's date: {iso} ({label}). If you mention a date, use this one only.\n"
+        "Intelligence draft (the user's requested daily brief — reproduce the three sections below verbatim; "
+        "you may add at most one short framing sentence before it; do not invent people, events, or dates; "
+        "do not replace with a different format or title line):\n\n"
+        f"{draft}"
+    )
 
 
 def _explicit_commitment_request(text: str) -> bool:
@@ -203,6 +235,7 @@ async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[st
         api_key=conf.get("openai_api_key") or None,
     )
     ctx = state.get("relationship_context", "")
+    ctx = f"{ctx}{_brief_followup_block(state)}"
     rs = (state.get("research_summary") or "").strip()
     if rs:
         ctx = f"{ctx}\n\nResearch summary (cite [n] from citations when relevant):\n{rs}"

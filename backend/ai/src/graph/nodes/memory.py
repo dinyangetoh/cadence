@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any
 from uuid import UUID
@@ -17,6 +18,63 @@ from prompts.memory import PEOPLE_EXTRACTION_SYSTEM
 from shared.models_registry import ModelRegistry, parse_model_overrides
 
 _NS = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+
+_GENERIC_NAME_DENY = frozenset(
+    {
+        "boyfriend",
+        "girlfriend",
+        "husband",
+        "wife",
+        "partner",
+        "spouse",
+        "fiance",
+        "fiancee",
+        "mom",
+        "dad",
+        "mother",
+        "father",
+        "parents",
+        "son",
+        "daughter",
+        "brother",
+        "sister",
+        "bf",
+        "gf",
+    }
+)
+
+_REMINDER_OR_COMMIT = re.compile(
+    r"(?i)\b(remind me|reminder|don'?t forget|add\s+(a\s+)?commitment|create\s+(a\s+)?commitment|"
+    r"record\s+(a\s+)?commitment|new\s+commitment|commitment\s*:|i\s+should\s+(really\s+)?call|"
+    r"tomorrow\s+morning|next\s+week)\b"
+)
+
+
+def _normalized_person_key(name: str) -> str:
+    return re.sub(r"^(my|the)\s+", "", name.strip().lower())
+
+
+def _filter_extracted_people(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for it in items:
+        raw = str(it.get("name", "")).strip()
+        if not raw:
+            continue
+        key = _normalized_person_key(raw)
+        if key in _GENERIC_NAME_DENY:
+            continue
+        out.append(it)
+    return out
+
+
+def _should_skip_people_extraction(state: CadenceState, msg: str) -> bool:
+    plan = state.get("execution_plan") or {}
+    if isinstance(plan, dict):
+        intent = str(plan.get("primaryIntent", "")).lower()
+        for token in ("commit", "remind", "task", "todo"):
+            if token in intent:
+                return True
+    return bool(_REMINDER_OR_COMMIT.search(msg))
 
 
 def _turn_source_id(user_id: UUID, correlation_id: str) -> uuid.UUID:
@@ -133,7 +191,7 @@ async def memory_node(state: CadenceState, config: RunnableConfig) -> dict[str, 
             )
         )
 
-        if len(msg) > 12:
+        if len(msg) > 12 and not _should_skip_people_extraction(state, msg):
             extracted = await _extract_people_from_message(
                 message=msg,
                 registry=registry,
@@ -141,6 +199,7 @@ async def memory_node(state: CadenceState, config: RunnableConfig) -> dict[str, 
                 overrides=overrides,
                 user_id=uid,
             )
+            extracted = _filter_extracted_people(extracted)
             if extracted:
                 await _apply_person_upserts(session, uid, extracted)
             cost += 0.0002

@@ -21,6 +21,8 @@ def brief_shape_ok(text: str) -> bool:
 
 def intelligence_system(
     *,
+    today_iso: str,
+    today_label: str,
     overdue: str,
     due_soon: str,
     unknown_contact: str,
@@ -30,6 +32,8 @@ def intelligence_system(
 ) -> str:
     return (
         "You are the Intelligence agent producing the daily brief for a financial advisor. "
+        f"Authoritative calendar date for this brief: {today_iso} ({today_label}). "
+        "Treat this as \"today\"; do not use any other calendar date in headings or bullets.\n"
         "Output exactly three sections. Each section starts with a heading on its own line: "
         "URGENT\n then one bullet; RADAR\n then one bullet; FLAG\n then one bullet. "
         "No more than three bullets total (one per section). "
@@ -46,11 +50,12 @@ def intelligence_system(
     )
 
 
-def brief_repair_user_message(*, invalid_draft: str) -> str:
+def brief_repair_user_message(*, invalid_draft: str, today_iso: str, today_label: str) -> str:
     return (
         "The following brief failed format validation (must have exactly three lines "
         "URGENT, RADAR, FLAG as headings, each followed by one grounded bullet). "
         "Rewrite the entire brief to match the rules in your system message. "
-        "Do not add sections or bullets beyond those three.\n\n"
+        "Do not add sections or bullets beyond those three.\n"
+        f"Today's date remains {today_iso} ({today_label}); do not use any other calendar date.\n\n"
         f"Invalid draft:\n{invalid_draft}"
     )

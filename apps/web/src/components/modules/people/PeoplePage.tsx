@@ -2,21 +2,51 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopBar } from "@/components/modules/shell/TopBar";
 import { RiskBadge } from "@/components/ui/RiskBadge";
-import { isDemoMode } from "@/lib/clientConfig";
+import { apiBase, isDemoMode } from "@/lib/clientConfig";
+import { consumeChatSseToText } from "@/lib/consumeChatSseToText";
+import type { NestPersonInteractionRow } from "@/lib/nestContract";
 import { CLIENTS } from "@/lib/mockData";
 import { clientToPeopleCard, personToPeopleCard, type PeopleCardModel } from "@/lib/peopleViewModel";
 import {
   useCreatePersonInteractionMutation,
   useCreatePersonMutation,
+  useCreateThreadMutation,
   useListPeopleQuery,
   useListPersonInteractionsQuery,
+  usePostMessageMutation,
 } from "@/store/api/cadenceApi";
 
 const fmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${(n / 1_000).toFixed(0)}K`);
+
+function demoDraftTemplate(row: PeopleCardModel): string {
+  const first = row.name.split(" ")[0] ?? row.name;
+  return `Hi ${first},\n\nI wanted to reach out personally regarding ${
+    row.lifeContext ? "your upcoming priorities" : "your portfolio"
+  } and make sure we stay aligned. Happy to find a time that works this week.\n\nBest,\nMichael`;
+}
+
+function outreachDraftUserPrompt(person: PeopleCardModel, interactions: NestPersonInteractionRow[]): string {
+  const lines = interactions
+    .slice(0, 12)
+    .map((ix) => {
+      const d = ix.occurred_at ? String(ix.occurred_at).slice(0, 10) : "?";
+      return `- ${d}: ${ix.summary}`;
+    })
+    .join("\n");
+  return [
+    `Write a concise professional outreach email (2-4 short paragraphs) to ${person.name}.`,
+    `Context: relationship type ${person.company}, book risk ${person.risk}, priority ${person.priorityLabel}, AUM about ${fmt(person.aum)}.`,
+    "Use only facts supported by the interaction log below; do not invent meetings, amounts, or personal details.",
+    "End with a generic sign-off (Best, / Thanks,) without inventing a sender name.",
+    interactions.length
+      ? `Recent interactions:\n${lines}`
+      : "No recent interactions are on file; write a neutral check-in that does not claim specific past events.",
+  ].join("\n\n");
+}
 
 function ContactBadge({ status }: { status: "ok" | "overdue" }) {
   return (
@@ -56,6 +86,10 @@ export function PeoplePage() {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"risk" | "aum" | "contact">("risk");
   const [draftRow, setDraftRow] = useState<PeopleCardModel | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [draftGenerating, setDraftGenerating] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const draftAbortRef = useRef<AbortController | null>(null);
   const [stubModal, setStubModal] = useState<"log" | "import" | "add" | null>(null);
   const [addName, setAddName] = useState("");
   const [addRelationship, setAddRelationship] = useState("client");
@@ -66,6 +100,8 @@ export function PeoplePage() {
   const [logError, setLogError] = useState<string | null>(null);
   const [createPerson, { isLoading: creatingPerson }] = useCreatePersonMutation();
   const [createInteraction, { isLoading: logging }] = useCreatePersonInteractionMutation();
+  const [createThread] = useCreateThreadMutation();
+  const [postMessage] = usePostMessageMutation();
 
   const { data: people = [], isLoading, isError: peopleError, error } = useListPeopleQuery(undefined, {
     skip: demo,
@@ -112,15 +148,22 @@ export function PeoplePage() {
 
   const totalAum = rows.reduce((s, c) => s + c.aum, 0);
 
-  const draftBody = useMemo(() => {
-    if (!draftRow) return "";
-    if (demo) {
-      const first = draftRow.name.split(" ")[0] ?? draftRow.name;
-      return `Hi ${first},\n\nI wanted to reach out personally regarding ${
-        draftRow.lifeContext ? "your upcoming priorities" : "your portfolio"
-      } and make sure we stay aligned. Happy to find a time that works this week.\n\nBest,\nMichael`;
+  useEffect(() => {
+    if (!draftRow) {
+      draftAbortRef.current?.abort();
+      draftAbortRef.current = null;
+      setDraftText("");
+      setDraftError(null);
+      setDraftGenerating(false);
+      return;
     }
-    return "Draft generation will use the live assistant once the outreach API is connected. For now, edit this text or copy it to your email client.";
+    if (demo) {
+      setDraftText(demoDraftTemplate(draftRow));
+      setDraftError(null);
+      return;
+    }
+    setDraftText("");
+    setDraftError(null);
   }, [draftRow, demo]);
 
   const errMsg =
@@ -148,6 +191,33 @@ export function PeoplePage() {
       setStubModal(null);
     } catch {
       setAddError("Could not create person.");
+    }
+  }
+
+  async function handleGenerateDraft() {
+    if (!draftRow || demo) return;
+    draftAbortRef.current?.abort();
+    draftAbortRef.current = new AbortController();
+    const signal = draftAbortRef.current.signal;
+    setDraftGenerating(true);
+    setDraftError(null);
+    setDraftText("");
+    try {
+      const thread = await createThread({ title: `Outreach: ${draftRow.name}` }).unwrap();
+      const prompt = outreachDraftUserPrompt(draftRow, interactions);
+      const { stream_url } = await postMessage({ thread_id: thread.thread_id, text: prompt }).unwrap();
+      const text = await consumeChatSseToText(`${apiBase()}${stream_url}`, {
+        signal,
+        onAssistantDelta: (delta) => {
+          setDraftText((s) => s + delta);
+        },
+      });
+      setDraftText(text);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      setDraftError(e instanceof Error ? e.message : "Could not generate draft.");
+    } finally {
+      setDraftGenerating(false);
     }
   }
 
@@ -535,9 +605,29 @@ export function PeoplePage() {
                 ✕
               </button>
             </div>
-            <p className="mt-5 whitespace-pre-wrap rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-4 font-sans text-[14px] leading-relaxed text-[#374151]">
-              {draftBody}
-            </p>
+            {!demo ? (
+              <div className="mt-5">
+                <button
+                  type="button"
+                  disabled={draftGenerating}
+                  onClick={() => void handleGenerateDraft()}
+                  className="cursor-pointer rounded-lg border-none bg-[#2563EB] px-4 py-2.5 font-sans text-[13px] font-bold text-white hover:bg-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {draftGenerating ? "Generating…" : "Generate draft"}
+                </button>
+                {draftError ? <p className="mt-2 text-[13px] text-red-600">{draftError}</p> : null}
+              </div>
+            ) : null}
+            <label className="mt-4 mb-1.5 block text-[12px] font-bold uppercase tracking-wide text-[#9CA3AF]">
+              Message
+            </label>
+            <textarea
+              className="box-border min-h-[160px] w-full resize-y rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-4 font-sans text-[14px] leading-relaxed text-[#374151] outline-none focus:border-blue-500"
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder={demo ? undefined : "Click Generate draft, or write your own."}
+              readOnly={demo}
+            />
             {!demo && interactions.length > 0 ? (
               <div className="mt-5">
                 <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-[#9CA3AF]">Recent interactions</div>
@@ -554,12 +644,12 @@ export function PeoplePage() {
                 </ul>
               </div>
             ) : null}
-            <div className="mt-5 flex gap-2.5">
+            <div className="mt-5 flex flex-wrap gap-2.5">
               <button
                 type="button"
                 className="cursor-pointer rounded-lg border-none bg-[#0D1B3E] px-5 py-2.5 font-sans text-[13px] font-bold text-white hover:bg-[#152a5c]"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(draftBody);
+                  void navigator.clipboard?.writeText(draftText);
                 }}
               >
                 Copy to clipboard

@@ -37,6 +37,8 @@ def test_string_lengths():
     ctx = companion.companion_system(context_block="x", cite_block="")
     assert len(ctx) > 40
     intel = intelligence.intelligence_system(
+        today_iso="2026-04-23",
+        today_label="Thursday, April 23, 2026",
         overdue="a",
         due_soon="b",
         unknown_contact="c",

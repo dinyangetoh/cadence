@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run local dependencies (Postgres + Valkey), migrate, then FastAPI, worker, and Next.js.
-# Optional Nest gateway on :4001: ./scripts/dev-local.sh --gateway  or  CADENCE_DEV_GATEWAY=1
-# Prereqs: Docker, uv, npm deps (make bootstrap). Configure backend/ai and apps/web env files.
+# Postgres + Valkey (compose), Alembic migrate, then FastAPI :8000, worker, Nest :3001, Next :3000.
+# Prereqs: Docker, uv, npm deps (make bootstrap). Copy backend/api/.env and backend/ai/.env from each .env.example;
+#   set INTERNAL_API_SECRET to the same value on Nest and AI. JWT_SECRET should match where tokens are validated.
 # Teardown data containers: make down
 
 set -euo pipefail
@@ -9,20 +9,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.dev.yml")
 
-USE_GATEWAY=0
 for arg in "$@"; do
   case "$arg" in
-    --gateway) USE_GATEWAY=1 ;;
     -h|--help)
-      echo "Usage: $0 [--gateway]"
-      echo "  --gateway   Also start Nest on http://127.0.0.1:4001 (proxy to FastAPI). Web still uses :8000 unless you change .env.local."
+      echo "Usage: $0"
+      echo "Starts compose, migrations, FastAPI, worker, Nest (public API), and Next.js."
       exit 0
       ;;
   esac
 done
-if [[ "${CADENCE_DEV_GATEWAY:-}" == "1" ]]; then
-  USE_GATEWAY=1
-fi
 
 if ! command -v docker &>/dev/null; then
   echo "docker not found" >&2
@@ -36,7 +31,7 @@ if [[ ! -d "$ROOT/apps/web/node_modules" ]]; then
   echo "apps/web/node_modules missing; run: make bootstrap" >&2
   exit 1
 fi
-if [[ "$USE_GATEWAY" -eq 1 ]] && [[ ! -d "$ROOT/backend/api/node_modules" ]]; then
+if [[ ! -d "$ROOT/backend/api/node_modules" ]]; then
   echo "backend/api/node_modules missing; run: make bootstrap" >&2
   exit 1
 fi
@@ -95,23 +90,20 @@ fi
 echo "Running migrations..."
 ( cd "$ROOT/backend/ai" && uv run alembic upgrade head )
 
-echo "Starting FastAPI :8000, worker, Next.js :3000 ..."
+echo "Starting FastAPI :8000, worker, Nest :3001, Next.js :3000 ..."
 ( cd "$ROOT/backend/ai" && exec uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000 ) &
 PIDS+=($!)
 
 ( cd "$ROOT/backend/ai" && exec uv run python -m workers.runner ) &
 PIDS+=($!)
 
+( cd "$ROOT/backend/api" && exec npm run start:dev ) &
+PIDS+=($!)
+
 ( cd "$ROOT/apps/web" && exec npm run dev ) &
 PIDS+=($!)
 
-if [[ "$USE_GATEWAY" -eq 1 ]]; then
-  echo "Starting Nest gateway :4001 -> ${BACKEND_ORIGIN:-http://127.0.0.1:8000}"
-  ( cd "$ROOT/backend/api" && exec env PORT=4001 BACKEND_ORIGIN="${BACKEND_ORIGIN:-http://127.0.0.1:8000}" npm run start:dev ) &
-  PIDS+=($!)
-  echo "Gateway: http://127.0.0.1:4001 — point NEXT_PUBLIC_API_URL here only if testing the proxy."
-fi
-
-echo "Open http://localhost:3000  (API http://localhost:8000). Ctrl+C stops app processes; Docker keeps running (make down to remove volumes)."
+echo "Web http://localhost:3000  ·  Public API http://localhost:3001  ·  AI http://localhost:8000"
+echo "Ctrl+C stops app processes; Docker keeps running (make down to remove volumes)."
 
 wait

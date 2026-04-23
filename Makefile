@@ -14,9 +14,9 @@ migrate:
 seed:
 	cd backend/ai && PYTHONPATH=src uv run python ../../scripts/seed_demo.py
 
+# Full stack: compose + migrate + FastAPI, worker, Nest :3001, web :3000. Needs backend/api/.env and backend/ai/.env (see each .env.example).
 dev:
-	docker compose -f docker-compose.dev.yml up -d
-	@echo "Run: make dev-api  (Nest public API),  make dev-backend  (FastAPI AI),  make dev-web"
+	./scripts/dev-local.sh
 
 dev-api:
 	cd backend/api && npm run start:dev

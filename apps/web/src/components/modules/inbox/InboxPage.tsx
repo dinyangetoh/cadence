@@ -14,6 +14,27 @@ import {
   useConfirmPendingCommitMutation,
 } from "@/store/api/cadenceApi";
 
+function createThreadErrorMessage(err: unknown): string {
+  if (typeof err === "object" && err !== null && "data" in err) {
+    const data = (err as { data: unknown }).data;
+    if (typeof data === "object" && data !== null && "detail" in data) {
+      const d = (data as { detail: unknown }).detail;
+      if (typeof d === "string") return d;
+      if (Array.isArray(d)) {
+        const parts = d
+          .map((x) => (typeof x === "object" && x !== null && "msg" in x ? String((x as { msg: unknown }).msg) : null))
+          .filter(Boolean);
+        if (parts.length) return parts.join("; ");
+      }
+    }
+  }
+  if (typeof err === "object" && err !== null && "status" in err) {
+    const s = (err as { status: unknown }).status;
+    if (typeof s === "number") return `Could not create thread (HTTP ${s}).`;
+  }
+  return "Could not create thread.";
+}
+
 export function InboxPage() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -41,7 +62,8 @@ export function InboxPage() {
   useEffect(() => {
     threadIdRef.current = threadId;
   }, [threadId]);
-  const [createThread] = useCreateThreadMutation();
+  const [createThread, { isLoading: creatingThread }] = useCreateThreadMutation();
+  const [createThreadError, setCreateThreadError] = useState<string | null>(null);
   const {
     data: messages = [],
     refetch: refetchMessages,
@@ -80,10 +102,15 @@ export function InboxPage() {
   const sending = !!streamUrl;
 
   async function handleCreateThread() {
-    const row = await createThread({ title: "Chat" }).unwrap();
-    setThreadId(row.thread_id);
-    setTimeline([]);
-    setFinalPayload(null);
+    setCreateThreadError(null);
+    try {
+      const row = await createThread({ title: "Chat" }).unwrap();
+      setThreadId(row.thread_id);
+      setTimeline([]);
+      setFinalPayload(null);
+    } catch (e) {
+      setCreateThreadError(createThreadErrorMessage(e));
+    }
   }
 
   async function handleSendMessage() {
@@ -126,12 +153,18 @@ export function InboxPage() {
           <h2 className="m-0">Threads</h2>
           <button
             type="button"
+            disabled={creatingThread}
             onClick={() => void handleCreateThread()}
-            className="rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-surface px-2.5 py-1 text-[0.78rem] font-medium text-cadence-text hover:bg-cadence-bg"
+            className="rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-surface px-2.5 py-1 text-[0.78rem] font-medium text-cadence-text hover:bg-cadence-bg disabled:cursor-not-allowed disabled:opacity-50"
           >
-            + New
+            {creatingThread ? "…" : "+ New"}
           </button>
         </div>
+        {createThreadError ? (
+          <div className="mb-2 rounded-[var(--radius-cadence)] border border-red-200 bg-red-50 px-2.5 py-2 text-[0.78rem] text-red-900">
+            {createThreadError}
+          </div>
+        ) : null}
         <ul className="m-2 mt-2 flex list-none flex-col gap-0.5 p-0">
           {threadsLoading && !threads.length ? (
             <li className="px-2.5 py-2 text-[0.82rem] text-cadence-muted">Loading…</li>

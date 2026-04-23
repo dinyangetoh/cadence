@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cadence — Relationship Revenue Protection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: #F0F2F7; -webkit-font-smoothing: antialiased; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 3px; }
+    * { text-wrap: pretty; }
+    input, select, button { font-family: inherit; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- Data -->
+  <script type="text/babel" src="components/data.jsx"></script>
+  <!-- Auth -->
+  <script type="text/babel" src="components/auth.jsx"></script>
+  <!-- Layout -->
+  <script type="text/babel" src="components/layout.jsx"></script>
+  <!-- Dashboard -->
+  <script type="text/babel" src="components/dashboard.jsx"></script>
+  <!-- Clients + Brief -->
+  <script type="text/babel" src="components/clients.jsx"></script>
+  <!-- Integrations -->
+  <script type="text/babel" src="components/integrations.jsx"></script>
+
+  <!-- Settings stub -->
+  <script type="text/babel">
+    const SettingsPage = () => {
+      const advisor = window.ADVISOR;
+      const [briefTime, setBriefTime] = React.useState("07:30");
+      const [nudges, setNudges] = React.useState(true);
+      const [saved, setSaved] = React.useState(false);
+      const save = () => { setSaved(true); setTimeout(() => setSaved(false), 2000); };
+      return (
+        <div style={{ padding: "0 32px 40px" }}>
+          <TopBar title="Settings" subtitle="Manage your account and preferences" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 620 }}>
+            <div style={{ background: "#fff", borderRadius: 14, padding: "24px 28px", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#0F1B3D", marginBottom: 20 }}>Profile</div>
+              {[["Advisor name", advisor.name], ["Firm", advisor.firm], ["Email", "michael@adewealth.com"]].map(([label, val]) => (
+                <div key={label} style={{ marginBottom: 16 }}>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 6 }}>{label}</label>
+                  <input defaultValue={val} style={{ width: "100%", padding: "10px 14px", border: "1.5px solid #E5E7EB", borderRadius: 8, fontSize: 14, color: "#111827", outline: "none" }} />
+                </div>
+              ))}
+            </div>
+            <div style={{ background: "#fff", borderRadius: 14, padding: "24px 28px", boxShadow: "0 1px 2px rgba(0,0,0,0.06)" }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#0F1B3D", marginBottom: 20 }}>Intelligence preferences</div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 6 }}>Morning brief time</label>
+                <select value={briefTime} onChange={e => setBriefTime(e.target.value)} style={{ padding: "10px 14px", border: "1.5px solid #E5E7EB", borderRadius: 8, fontSize: 14, color: "#111827", outline: "none", width: "100%", background: "#fff" }}>
+                  {["06:00","06:30","07:00","07:30","08:00","08:30","09:00"].map(t => <option key={t}>{t}</option>)}
+                </select>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 0", borderTop: "1px solid #F3F4F6" }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "#111827" }}>Proactive nudges</div>
+                  <div style={{ fontSize: 12, color: "#9CA3AF", marginTop: 2 }}>Max 2 nudges per day via Telegram</div>
+                </div>
+                <div onClick={() => setNudges(n => !n)} style={{ width: 44, height: 24, borderRadius: 12, background: nudges ? "#2563EB" : "#D1D5DB", cursor: "pointer", position: "relative", transition: "background 0.2s" }}>
+                  <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: nudges ? 23 : 3, transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" }} />
+                </div>
+              </div>
+            </div>
+            <button onClick={save} style={{ padding: "12px 28px", background: saved ? "#10B981" : "#2563EB", color: "#fff", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: "pointer", alignSelf: "flex-start", transition: "background 0.2s" }}>
+              {saved ? "✓ Saved" : "Save changes"}
+            </button>
+          </div>
+        </div>
+      );
+    };
+    Object.assign(window, { SettingsPage });
+  </script>
+
+  <!-- App root -->
+  <script type="text/babel">
+    const STORAGE_KEY = "cadence_state";
+
+    const App = () => {
+      const saved = (() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; } })();
+
+      const [authed, setAuthed] = React.useState(saved.authed || false);
+      const [page, setPage] = React.useState(saved.page || "dashboard");
+      const [selectedClient, setSelectedClient] = React.useState(saved.selectedClient || null);
+
+      const persist = (updates) => {
+        const next = { authed, page, selectedClient, ...updates };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      };
+
+      const nav = (p) => {
+        setPage(p);
+        setSelectedClient(null);
+        persist({ page: p, selectedClient: null });
+      };
+
+      const openClient = (id) => {
+        setSelectedClient(id);
+        setPage("client");
+        persist({ page: "client", selectedClient: id });
+      };
+
+      const logout = () => {
+        setAuthed(false);
+        setPage("dashboard");
+        setSelectedClient(null);
+        localStorage.removeItem(STORAGE_KEY);
+      };
+
+      const handleAuth = () => {
+        setAuthed(true);
+        persist({ authed: true });
+      };
+
+      // Tweak defaults
+      const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+        "accentColor": "#D97706",
+        "sidebarColor": "#0D1B3E",
+        "density": "comfortable"
+      }/*EDITMODE-END*/;
+
+      const [tweaks, setTweaks] = React.useState(TWEAK_DEFAULTS);
+      const [tweakOpen, setTweakOpen] = React.useState(false);
+
+      React.useEffect(() => {
+        const handler = (e) => {
+          if (e.data?.type === "__activate_edit_mode") setTweakOpen(true);
+          if (e.data?.type === "__deactivate_edit_mode") setTweakOpen(false);
+        };
+        window.addEventListener("message", handler);
+        window.parent.postMessage({ type: "__edit_mode_available" }, "*");
+        return () => window.removeEventListener("message", handler);
+      }, []);
+
+      const applyTweak = (key, val) => {
+        const next = { ...tweaks, [key]: val };
+        setTweaks(next);
+        window.parent.postMessage({ type: "__edit_mode_set_keys", edits: { [key]: val } }, "*");
+      };
+
+      if (!authed) return <AuthPage onAuth={handleAuth} />;
+
+      const renderPage = () => {
+        if (page === "client" && selectedClient) return <ClientDetail clientId={selectedClient} onBack={() => nav("book")} />;
+        if (page === "book") return <BookPage onClientClick={openClient} />;
+        if (page === "brief") return <BriefPage onClientClick={openClient} />;
+        if (page === "integrations") return <IntegrationsPage />;
+        if (page === "settings") return <SettingsPage />;
+        return <DashboardPage onNav={nav} onClientClick={openClient} />;
+      };
+
+      return (
+        <>
+          <AppShell page={page === "client" ? "book" : page} onNav={nav} onLogout={logout}>
+            {renderPage()}
+          </AppShell>
+
+          {/* Tweaks panel */}
+          {tweakOpen && (
+            <div style={{ position: "fixed", bottom: 24, right: 24, background: "#fff", borderRadius: 16, padding: "20px 24px", boxShadow: "0 8px 40px rgba(0,0,0,0.18)", zIndex: 9999, width: 280, fontFamily: "'Plus Jakarta Sans',sans-serif" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#0F1B3D", marginBottom: 18, letterSpacing: "-0.2px" }}>Tweaks</div>
+
+              <div style={{ marginBottom: 14 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 8 }}>Accent color</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {["#2563EB","#7C3AED","#059669","#DC2626","#D97706"].map(c => (
+                    <div key={c} onClick={() => applyTweak("accentColor", c)}
+                      style={{ width: 26, height: 26, borderRadius: "50%", background: c, cursor: "pointer", outline: tweaks.accentColor === c ? "3px solid " + c : "none", outlineOffset: 2 }} />
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: 14 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 8 }}>Sidebar</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {[["Navy","#0D1B3E"],["Slate","#1E293B"],["Graphite","#1F2937"]].map(([name, c]) => (
+                    <div key={c} onClick={() => applyTweak("sidebarColor", c)}
+                      style={{ padding: "5px 10px", borderRadius: 6, background: c, color: "#fff", fontSize: 11, fontWeight: 600, cursor: "pointer", outline: tweaks.sidebarColor === c ? "2px solid #2563EB" : "none", outlineOffset: 1 }}>{name}</div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 8 }}>Density</label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {["compact","comfortable","spacious"].map(d => (
+                    <div key={d} onClick={() => applyTweak("density", d)}
+                      style={{ padding: "5px 10px", borderRadius: 6, background: tweaks.density === d ? "#0D1B3E" : "#F3F4F6", color: tweaks.density === d ? "#fff" : "#374151", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+                      {d.charAt(0).toUpperCase() + d.slice(1)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>

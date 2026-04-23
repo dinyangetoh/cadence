@@ -1,19 +1,25 @@
 # Cadence
 
-Relationship intelligence stack: FastAPI + LangGraph (`backend/ai`), Nest gateway (`backend/api`), Next.js (`apps/web`).
+Relationship intelligence stack: **Nest** public API + Prisma (`backend/api`), **FastAPI** + LangGraph for `/internal/*`, graph, and SSE (`backend/ai`), **Next.js** (`apps/web`).
 
 ## Local development
 
 ```bash
 make bootstrap
-./scripts/dev-local.sh
+cp backend/api/.env.example backend/api/.env
+cp backend/ai/.env.example backend/ai/.env
+# Set INTERNAL_API_SECRET to the same value in both .env files. Fill API keys in backend/ai/.env as needed.
+
+make dev
 ```
 
-Configure `backend/ai` and `apps/web` environment files. Dependencies: Postgres + Valkey via `docker-compose.dev.yml` (the script starts these automatically).
+`make dev` runs Postgres and Valkey via Docker, applies Alembic migrations, then starts FastAPI (:8000), the worker, Nest (:3001), and the web app (:3000). Use **`make up`** if you only want Docker services without app processes.
+
+Configure `apps/web` optionally: copy `apps/web/.env.example` to `.env.local` if you need a non-default `NEXT_PUBLIC_API_URL` (default is `http://localhost:3001`).
 
 ## Architecture note (design §16)
 
-The **source of truth** for `users`, `people`, `commitments`, and related tables is **`backend/ai`** with **SQLModel + Alembic**. The Nest service is a **gateway/proxy** to FastAPI for deployments that expose a single public backend; it does not own the schema today. A future split with Prisma + Nest-owned migrations would be a separate epic.
+The **source of truth** for `users`, `people`, `commitments`, and related domain tables is **`backend/api`** (Prisma + Nest). **`backend/ai`** holds Alembic migrations for AI-adjacent tables LangGraph needs; it does not own the Prisma schema. The browser talks only to Nest; Nest calls FastAI with `INTERNAL_API_SECRET`.
 
 ## Judge placement (PRD vs latency)
 

@@ -44,6 +44,12 @@ class PendingCommitConfirmDto {
   @IsBoolean() accept!: boolean;
 }
 
+class HitlResumeDto {
+  @IsUUID() thread_id!: string;
+  /** Passed to LangGraph Command(resume=…) — boolean for confirm-before-research. */
+  @IsBoolean() resume!: boolean;
+}
+
 @Controller("chat")
 @UseGuards(JwtAuthGuard)
 export class ChatController {
@@ -162,6 +168,26 @@ export class ChatController {
       );
     }
     return out;
+  }
+
+  @Post("resume")
+  async resumeHitl(@CurrentUser() user: AuthUser, @Body() body: HitlResumeDto) {
+    const thread = await this.prisma.chatThread.findFirst({
+      where: { id: body.thread_id, user_id: user.id },
+    });
+    if (!thread) throw new NotFoundException("Thread not found");
+    const runId = ulid();
+    await this.ai.resume({
+      user_id: user.id,
+      thread_id: body.thread_id,
+      channel: "web",
+      run_id: runId,
+      resume: body.resume,
+    });
+    return {
+      run_id: runId,
+      stream_url: `/chat/stream?run_id=${encodeURIComponent(runId)}`,
+    };
   }
 
   @Post("commitments/confirm")

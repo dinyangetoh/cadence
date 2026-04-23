@@ -15,6 +15,7 @@ import {
   useCreateThreadMutation,
   useListMessagesQuery,
   usePostMessageMutation,
+  useResumeAgentMutation,
   useConfirmPendingCommitMutation,
 } from "@/store/api/cadenceApi";
 
@@ -64,10 +65,12 @@ export function InboxPage() {
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [streamingReply, setStreamingReply] = useState("");
   const [runStepLabel, setRunStepLabel] = useState<string | null>(null);
+  const [hitlPrompt, setHitlPrompt] = useState<{ kind: string; prompt: string } | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [finalPayload, setFinalPayload] = useState<TraceFinalPayload | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const threadIdRef = useRef<string | null>(null);
+  const awaitingHitlRef = useRef(false);
 
   const {
     data: apiThreads = [],
@@ -98,6 +101,7 @@ export function InboxPage() {
     skip: demo || !threadsOk || !threadId,
   });
   const [postMessage] = usePostMessageMutation();
+  const [resumeAgent] = useResumeAgentMutation();
   const [confirmPendingCommit] = useConfirmPendingCommitMutation();
 
   useEffect(() => {
@@ -121,6 +125,14 @@ export function InboxPage() {
           setRunStepLabel(d.label.trim());
         }
       },
+      needs_input: (data: unknown) => {
+        const d = data as { kind?: string; prompt?: string };
+        const kind = typeof d?.kind === "string" ? d.kind : "input";
+        const prompt =
+          typeof d?.prompt === "string" && d.prompt.trim() ? d.prompt.trim() : "Your input is needed to continue.";
+        awaitingHitlRef.current = true;
+        setHitlPrompt({ kind, prompt });
+      },
       assistant_delta: (data: unknown) => {
         const d = data as { delta?: string };
         if (typeof d?.delta === "string" && d.delta) {
@@ -131,8 +143,10 @@ export function InboxPage() {
         dispatch(cadenceApi.util.invalidateTags([{ type: "Commitment", id: "LIST" }]));
       },
       final: (data: unknown) => {
+        awaitingHitlRef.current = false;
         setStreamingReply("");
         setRunStepLabel(null);
+        setHitlPrompt(null);
         setFinalPayload(data as TraceFinalPayload);
       },
       done: () => {
@@ -140,15 +154,17 @@ export function InboxPage() {
         setRunStepLabel(null);
         setStreamUrl(null);
         const tid = threadIdRef.current;
-        if (tid) void refetchMessages();
+        if (!awaitingHitlRef.current && tid) void refetchMessages();
       },
     }),
     [dispatch, refetchMessages]
   );
 
   const onStreamTransportError = useCallback(() => {
+    awaitingHitlRef.current = false;
     setStreamingReply("");
     setRunStepLabel(null);
+    setHitlPrompt(null);
     setStreamUrl(null);
     const tid = threadIdRef.current;
     if (tid) void refetchMessages();
@@ -157,6 +173,29 @@ export function InboxPage() {
   useAuthenticatedSse(streamUrl, streamHandlers, !!streamUrl && !demo, onStreamTransportError);
 
   const sending = !demo && !!streamUrl;
+  const hitlBlocking = !demo && !!hitlPrompt;
+
+  const handleResumeHitl = useCallback(
+    async (accept: boolean) => {
+      const tid = threadId;
+      const prevHitl = hitlPrompt;
+      if (!tid || !prevHitl) return;
+      awaitingHitlRef.current = false;
+      setHitlPrompt(null);
+      setTimeline([]);
+      setFinalPayload(null);
+      setStreamingReply("");
+      setRunStepLabel(null);
+      try {
+        const acc = await resumeAgent({ thread_id: tid, resume: accept }).unwrap();
+        setStreamUrl(`${apiBase()}${acc.stream_url}`);
+      } catch {
+        awaitingHitlRef.current = true;
+        setHitlPrompt(prevHitl);
+      }
+    },
+    [threadId, hitlPrompt, resumeAgent]
+  );
 
   const activeDemoThread = demo ? demoThreads.find((t) => t.id === demoThreadId) : undefined;
 
@@ -170,6 +209,8 @@ export function InboxPage() {
       setFinalPayload(null);
       setStreamingReply("");
       setRunStepLabel(null);
+      setHitlPrompt(null);
+      awaitingHitlRef.current = false;
       setNewThreadOpen(false);
       setNewThreadTitle("");
     } catch (e) {
@@ -178,7 +219,7 @@ export function InboxPage() {
   }, [createThread, newThreadTitle]);
 
   const handleSendMessageApi = useCallback(async () => {
-    if (!threadId || !draft.trim() || sending) return;
+    if (!threadId || !draft.trim() || sending || hitlPrompt) return;
     setTimeline([]);
     setFinalPayload(null);
     setStreamingReply("");
@@ -187,7 +228,7 @@ export function InboxPage() {
     setDraft("");
     setStreamUrl(`${apiBase()}${acc.stream_url}`);
     void refetchMessages();
-  }, [threadId, draft, sending, postMessage, refetchMessages]);
+  }, [threadId, draft, sending, hitlPrompt, postMessage, refetchMessages]);
 
   const handleDemoSend = useCallback(() => {
     if (!demoThreadId || !demoDraft.trim() || demoSending) return;
@@ -294,6 +335,8 @@ export function InboxPage() {
           setStreamUrl(null);
           setStreamingReply("");
           setRunStepLabel(null);
+          setHitlPrompt(null);
+          awaitingHitlRef.current = false;
           setTimeline([]);
           setFinalPayload(null);
         },
@@ -506,6 +549,28 @@ export function InboxPage() {
 
             {!demo ? (
               <>
+                {hitlPrompt ? (
+                  <div className="mx-7 mb-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] text-amber-950">
+                    <p className="m-0 font-semibold">Your input is needed</p>
+                    <p className="mt-1.5 mb-3 text-[13px] leading-snug">{hitlPrompt.prompt}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-blue-600 bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white"
+                        onClick={() => void handleResumeHitl(true)}
+                      >
+                        Continue
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151]"
+                        onClick={() => void handleResumeHitl(false)}
+                      >
+                        Skip web search
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <TracePanel timeline={timeline} finalPayload={finalPayload} />
                 {finalPayload?.pending_commit ? (
                   <div className="mx-7 mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 text-[14px]">
@@ -554,7 +619,7 @@ export function InboxPage() {
                 value={demo ? demoDraft : draft}
                 onChange={(e) => (demo ? setDemoDraft(e.target.value) : setDraft(e.target.value))}
                 placeholder="Ask about a client, log an interaction, or request research…"
-                disabled={demo ? demoSending : sending}
+                disabled={demo ? demoSending : sending || hitlBlocking}
                 className="min-w-0 flex-1 rounded-xl border border-[#E5E7EB] bg-[#F8F9FB] px-4 py-3 font-sans text-[14px] text-[#111827] outline-none ring-blue-600/20 focus:border-blue-600 focus:ring-4"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -570,7 +635,7 @@ export function InboxPage() {
                 disabled={
                   demo
                     ? demoSending || !demoDraft.trim()
-                    : sending || !draft.trim() || !threadId
+                    : sending || hitlBlocking || !draft.trim() || !threadId
                 }
                 className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border-none bg-[#0D1B3E] text-white opacity-100 hover:bg-[#152a5c] disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="Send"

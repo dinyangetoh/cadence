@@ -31,6 +31,22 @@ export class AiBackendService {
     return data;
   }
 
+  async resume(payload: {
+    user_id: string;
+    thread_id: string;
+    channel: string;
+    run_id: string;
+    resume: unknown;
+  }): Promise<{ run_id: string }> {
+    const base = this.config.getOrThrow<string>("backendOrigin");
+    const { data } = await firstValueFrom(
+      this.http.post<{ run_id: string }>(`${base}/internal/resume`, payload, {
+        headers: this.internalHeaders(),
+      }),
+    );
+    return data;
+  }
+
   async sealCalendarToken(plain: string): Promise<string> {
     const base = this.config.getOrThrow<string>("backendOrigin");
     const { data } = await firstValueFrom(

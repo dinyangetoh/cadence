@@ -13,6 +13,7 @@ from graph.nodes.memory import memory_node
 from graph.nodes.nudge import nudge_node
 from graph.nodes.quality import quality_node
 from graph.nodes.research import research_node
+from graph.nodes.research_hitl import research_hitl_node
 from graph.nodes.research_triage import research_triage_node
 from graph.state import CadenceState
 
@@ -49,7 +50,7 @@ def route_after_intelligence(state: CadenceState) -> Literal["quality", "researc
     return "research_triage"
 
 
-def route_after_research_triage(state: CadenceState) -> Literal["research", "companion"]:
+def route_after_research_hitl(state: CadenceState) -> Literal["research", "companion"]:
     if state.get("needs_research"):
         return "research"
     return "companion"
@@ -69,6 +70,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g.add_node("nudge", nudge_node)
     g.add_node("research", research_node)
     g.add_node("research_triage", research_triage_node)
+    g.add_node("research_hitl", research_hitl_node)
     g.add_node("companion", companion_node)
     g.add_node("quality", quality_node)
     g.add_node("judge", judge_node)
@@ -84,9 +86,10 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
             "research_triage": "research_triage",
         },
     )
+    g.add_edge("research_triage", "research_hitl")
     g.add_conditional_edges(
-        "research_triage",
-        route_after_research_triage,
+        "research_hitl",
+        route_after_research_hitl,
         {
             "research": "research",
             "companion": "companion",

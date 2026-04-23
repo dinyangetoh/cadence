@@ -19,18 +19,25 @@ class TriageOut(BaseModel):
         description="True if answering needs fresh public facts, news, or verifiable web data."
     )
     rationale: str = ""
+    confirm_with_user: bool = Field(
+        default=False,
+        description=(
+            "True if a web search is warranted but should be confirmed by the user first "
+            "(ambiguous query, sensitive topic, or high cost). Never true for automated batch/cron jobs."
+        ),
+    )
 
 
 async def research_triage_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
     if state.get("needs_research"):
-        return {}
+        return {"research_confirm_with_user": False}
     conf = config.get("configurable", {})
     api_key = conf.get("openai_api_key") or None
     if not api_key:
-        return {"needs_research": False}
+        return {"needs_research": False, "research_confirm_with_user": False}
     msg = (state.get("incoming_message") or "").strip()
     if len(msg) < 6:
-        return {"needs_research": False}
+        return {"needs_research": False, "research_confirm_with_user": False}
 
     registry: ModelRegistry = conf["registry"]
     uid = UUID(state["user_id"])
@@ -61,11 +68,14 @@ async def research_triage_node(state: CadenceState, config: RunnableConfig) -> d
             parsed = TriageOut(
                 needs_web_research=bool(data.get("needs_web_research")),
                 rationale=str(data.get("rationale", "")),
+                confirm_with_user=bool(data.get("confirm_with_user")),
             )
         except (json.JSONDecodeError, TypeError):
             parsed = TriageOut(needs_web_research=False, rationale="parse_error")
 
+    needs = bool(parsed.needs_web_research)
     return {
-        "needs_research": bool(parsed.needs_web_research),
+        "needs_research": needs,
+        "research_confirm_with_user": bool(parsed.confirm_with_user) and needs,
         "cost_usd": state.get("cost_usd", 0.0) + 0.00005,
     }

@@ -40,6 +40,7 @@ class CadenceState(TypedDict, total=False):
     judge_payload: dict | None
     cost_usd: float
     needs_research: bool
+    research_confirm_with_user: bool | None
     langsmith_run_url: str | None
 
 

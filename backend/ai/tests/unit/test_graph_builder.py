@@ -48,12 +48,18 @@ def test_route_after_intelligence():
     assert route_after_intelligence({"channel": "telegram"}) == "research_triage"
 
 
-def test_route_after_research_triage():
-    from graph.builder import route_after_research_triage
+def test_route_after_research_hitl():
+    from graph.builder import route_after_research_hitl
 
-    assert route_after_research_triage({"needs_research": True}) == "research"
-    assert route_after_research_triage({"needs_research": False}) == "companion"
-    assert route_after_research_triage({}) == "companion"
+    assert route_after_research_hitl({"needs_research": True}) == "research"
+    assert route_after_research_hitl({"needs_research": False}) == "companion"
+    assert route_after_research_hitl({}) == "companion"
+
+
+def test_compiled_graph_includes_research_hitl():
+    g = build_graph()
+    graph = g.get_graph()
+    assert "research_hitl" in graph.nodes
 
 
 def test_route_after_quality():

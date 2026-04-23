@@ -13,7 +13,9 @@ CONCIERGE_SYSTEM = (
     "Do not add intelligence for unrelated chat.\n"
     "contextNeeded must list specific facts or questions ops should resolve — not generic phrases.\n"
     "If the user only greets or asks something generic with no people/topics, contextNeeded may be one item "
-    'like "No specific people or dates mentioned yet." but reasoning should still justify the plan.'
+    'like "No specific people or dates mentioned yet." but reasoning should still justify the plan.\n'
+    "Automated cron or batch runs must not depend on the user answering follow-up questions; choose a safe "
+    "default routing without blocking."
 )
 
 CONCIERGE_LEGACY_JSON_SYSTEM = (

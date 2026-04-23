@@ -14,7 +14,7 @@ from ulid import ULID
 
 from db.models import AgentRun, ChatMessage, ChatThread
 from db.session import get_session_factory
-from engine.runner import invoke_agent_graph
+from engine.runner import invoke_agent_graph, resume_agent_graph
 from engine.sse import register_run
 from graph.state import CadenceState
 from shared.calendar_tokens import seal_refresh_token
@@ -36,6 +36,14 @@ class InternalInvokeBody(BaseModel):
 
 class InternalInvokeAccepted(BaseModel):
     run_id: str
+
+
+class InternalResumeBody(BaseModel):
+    user_id: UUID
+    thread_id: UUID
+    channel: str = "web"
+    resume: Any = None
+    run_id: str | None = None
 
 
 class SealPlainBody(BaseModel):
@@ -74,6 +82,94 @@ async def internal_invoke(body: InternalInvokeBody, request: Request):
     return InternalInvokeAccepted(run_id=run_id)
 
 
+@router.post("/resume", response_model=InternalInvokeAccepted)
+async def internal_resume(body: InternalResumeBody, request: Request):
+    valkey = request.app.state.valkey
+    graph = request.app.state.graph
+    run_id = (body.run_id or "").strip() or str(ULID())
+    langgraph_thread = f"{body.user_id}:{body.channel}:{body.thread_id}"
+    asyncio.create_task(
+        _run_resume_job(
+            graph,
+            valkey,
+            langgraph_thread,
+            run_id,
+            body.user_id,
+            body.thread_id,
+            body.channel,
+            body.resume,
+        )
+    )
+    return InternalInvokeAccepted(run_id=run_id)
+
+
+async def _run_resume_job(
+    graph: Any,
+    valkey: Any,
+    langgraph_thread: str,
+    run_id: str,
+    user_id: UUID,
+    thread_id: UUID,
+    channel: str,
+    resume_value: Any,
+) -> None:
+    async with get_session_factory()() as session:
+        try:
+            out = await resume_agent_graph(
+                db=session,
+                valkey=valkey,
+                graph=graph,
+                langgraph_thread_id=langgraph_thread,
+                run_id=run_id,
+                user_id=user_id,
+                channel=channel,
+                resume_value=resume_value,
+                chat_thread_id=str(thread_id),
+            )
+        except Exception:
+            log.exception("internal_resume_job_failed", run_id=run_id)
+            return
+
+        if out.get("__hitl_pending__"):
+            return
+
+        def _dec(key: str) -> Decimal | None:
+            v = out.get(key)
+            if v is None:
+                return None
+            return Decimal(str(v))
+
+        ar = AgentRun(
+            user_id=user_id,
+            channel=channel,
+            correlation_id=run_id,
+            execution_plan=out.get("execution_plan"),
+            cost_usd=_dec("cost_usd"),
+            quality_score=_dec("quality_score"),
+            judge_score=_dec("judge_score"),
+            judge_feedback=out.get("judge_feedback"),
+            judge_payload=out.get("judge_payload"),
+            status="completed",
+            finished_at=dt.datetime.now(dt.UTC),
+        )
+        session.add(ar)
+        await session.flush()
+        am = ChatMessage(
+            thread_id=thread_id,
+            user_id=user_id,
+            role="assistant",
+            content=out.get("response") or "",
+            agent_run_id=ar.id,
+            channel=channel,
+        )
+        session.add(am)
+        tr = await session.execute(select(ChatThread).where(ChatThread.id == thread_id))
+        th = tr.scalar_one_or_none()
+        if th:
+            th.last_message_at = dt.datetime.now(dt.UTC)
+        await session.commit()
+
+
 async def _run_chat_job(
     graph: Any,
     valkey: Any,
@@ -105,6 +201,9 @@ async def _run_chat_job(
             )
         except Exception:
             log.exception("internal_chat_job_failed", run_id=run_id)
+            return
+
+        if out.get("__hitl_pending__"):
             return
 
         def _dec(key: str) -> Decimal | None:

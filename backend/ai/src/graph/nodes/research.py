@@ -12,6 +12,12 @@ from db.models import ResearchKb
 from graph.state import CadenceState
 from prompts.research import research_synthesizer_system
 from shared.models_registry import ModelRegistry, parse_model_overrides
+from shared.research_filters import (
+    filter_citations,
+    filter_search_results,
+    keep_citation_for_query,
+    summary_implies_no_grounded_info,
+)
 from shared.research_qdrant import (
     delete_user_url,
     qdrant_client,
@@ -51,6 +57,7 @@ async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str
     if api_key:
         try:
             results = await search_web(q[:500], max_results=5)
+            results = filter_search_results(results, q)
             if results:
                 embedder = OpenAIEmbeddings(model=embed_model, api_key=api_key)
                 qc = qdrant_client(settings) if use_qdrant else None
@@ -113,15 +120,16 @@ async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str
             chunk_rows = await search_similar(qc, qcoll, user_id=uid, query_vector=qv, limit=8)
         finally:
             await qc.close()
-        cites = [
-            {
+        def _row_as_cite(c: dict[str, Any]) -> dict[str, Any]:
+            return {
                 "title": c.get("citation_title") or "",
                 "url": c.get("source_url") or "",
                 "snippet": (c.get("content") or "")[:400],
             }
-            for c in chunk_rows
-        ]
-        context = "\n\n".join(f"[{i+1}] {c.get('content') or ''}" for i, c in enumerate(chunk_rows))
+
+        filtered_chunks = [c for c in chunk_rows if keep_citation_for_query(_row_as_cite(c), q)]
+        cites = [_row_as_cite(c) for c in filtered_chunks]
+        context = "\n\n".join(f"[{i+1}] {c.get('content') or ''}" for i, c in enumerate(filtered_chunks))
     else:
         stmt = (
             select(ResearchKb)
@@ -131,8 +139,11 @@ async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str
         )
         r = await session.execute(stmt)
         rows = list(r.scalars().all())
-        cites = [{"title": c.citation_title, "url": c.source_url, "snippet": c.content[:400]} for c in rows]
-        context = "\n\n".join(f"[{i+1}] {c.content}" for i, c in enumerate(rows))
+        raw_cites = [{"title": c.citation_title, "url": c.source_url, "snippet": c.content[:400]} for c in rows]
+        cites = filter_citations(raw_cites, q)
+        by_url = {r.source_url: r for r in rows}
+        kept_rows = [by_url[c["url"]] for c in cites if c.get("url") in by_url]
+        context = "\n\n".join(f"[{i+1}] {c.content}" for i, c in enumerate(kept_rows))
 
     llm = ChatOpenAI(
         model=resolved.model.replace("openai/", ""),
@@ -142,9 +153,12 @@ async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str
     system = SystemMessage(content=research_synthesizer_system(numbered_context=context))
     resp = await llm.ainvoke([system, HumanMessage(content=q[:4000])])
     summary = resp.content if isinstance(resp.content, str) else str(resp.content)
+    summary = summary.strip()
     cost += 0.00025
+    if summary_implies_no_grounded_info(summary):
+        cites = []
     return {
         "research_citations": cites,
-        "research_summary": summary.strip(),
+        "research_summary": summary,
         "cost_usd": cost,
     }

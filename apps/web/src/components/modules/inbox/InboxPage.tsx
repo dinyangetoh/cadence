@@ -59,6 +59,7 @@ export function InboxPage() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const [streamingReply, setStreamingReply] = useState("");
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [finalPayload, setFinalPayload] = useState<TraceFinalPayload | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -97,7 +98,7 @@ export function InboxPage() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, demo, demoThreads, demoThreadId, demoSending]);
+  }, [messages, demo, demoThreads, demoThreadId, demoSending, streamingReply]);
 
   const streamHandlers = useMemo(
     () => ({
@@ -107,10 +108,18 @@ export function InboxPage() {
           setTimeline((t) => [...t, { node: d.node as string, at: d.at ?? "" }]);
         }
       },
+      assistant_delta: (data: unknown) => {
+        const d = data as { delta?: string };
+        if (typeof d?.delta === "string" && d.delta) {
+          setStreamingReply((s) => s + d.delta);
+        }
+      },
       final: (data: unknown) => {
+        setStreamingReply("");
         setFinalPayload(data as TraceFinalPayload);
       },
       done: () => {
+        setStreamingReply("");
         setStreamUrl(null);
         const tid = threadIdRef.current;
         if (tid) void refetchMessages();
@@ -120,6 +129,7 @@ export function InboxPage() {
   );
 
   const onStreamTransportError = useCallback(() => {
+    setStreamingReply("");
     setStreamUrl(null);
     const tid = threadIdRef.current;
     if (tid) void refetchMessages();
@@ -139,6 +149,7 @@ export function InboxPage() {
       setThreadId(row.thread_id);
       setTimeline([]);
       setFinalPayload(null);
+      setStreamingReply("");
       setNewThreadOpen(false);
       setNewThreadTitle("");
     } catch (e) {
@@ -150,10 +161,11 @@ export function InboxPage() {
     if (!threadId || !draft.trim() || sending) return;
     setTimeline([]);
     setFinalPayload(null);
+    setStreamingReply("");
     const acc = await postMessage({ thread_id: threadId, text: draft.trim() }).unwrap();
     setDraft("");
-    await refetchMessages();
     setStreamUrl(`${apiBase()}${acc.stream_url}`);
+    void refetchMessages();
   }, [threadId, draft, sending, postMessage, refetchMessages]);
 
   const handleDemoSend = useCallback(() => {
@@ -258,6 +270,8 @@ export function InboxPage() {
         active: threadId === t.thread_id,
         onSelect: () => {
           setThreadId(t.thread_id);
+          setStreamUrl(null);
+          setStreamingReply("");
           setTimeline([]);
           setFinalPayload(null);
         },
@@ -452,9 +466,16 @@ export function InboxPage() {
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0D1B3E] text-[13px] font-extrabold text-white">
                     C
                   </div>
-                  <div className="rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-white px-4 py-3 text-[14px] text-[#9CA3AF] shadow-sm">
-                    Thinking…
-                  </div>
+                  {streamingReply ? (
+                    <div className="max-w-[68%] rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-white px-4 py-3 text-[14px] text-[#111827] shadow-sm">
+                      <div className="whitespace-pre-wrap leading-relaxed">{streamingReply}</div>
+                      <div className="mt-1.5 text-right text-[10px] text-[#9CA3AF]">Streaming…</div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-white px-4 py-3 text-[14px] text-[#9CA3AF] shadow-sm">
+                      Thinking…
+                    </div>
+                  )}
                 </div>
               ) : null}
 

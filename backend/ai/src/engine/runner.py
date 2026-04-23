@@ -67,6 +67,8 @@ async def invoke_agent_graph(
         "openai_api_key": s.openai_api_key,
         "model_overrides": overrides,
     }
+    if state.get("channel") == "web":
+        configurable["sse_run_id"] = run_id
     run_label = (s.langsmith_run_name or "").strip() or "Cadence"
     full_config: dict[str, Any] = {
         "run_id": trace_run_id,

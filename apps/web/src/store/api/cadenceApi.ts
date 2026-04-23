@@ -1,3 +1,8 @@
+/**
+ * Remaining mock → API swaps: HomePage, CommitmentsPage, SettingsPage, IntegrationsPage,
+ * MorningBriefPage (mockData / ADVISOR). Shell uses listCommitments + todayBrief when
+ * NEXT_PUBLIC_DEMO_MODE is off. Inbox/People use demo seeds only in demo mode.
+ */
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
 

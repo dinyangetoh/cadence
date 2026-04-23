@@ -3,7 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { useMemo } from "react";
+
+import { isDemoMode } from "@/lib/clientConfig";
+import type { components } from "@/lib/api-types";
 import { ADVISOR, CLIENTS } from "@/lib/mockData";
+import { useListCommitmentsQuery, useTodayBriefQuery } from "@/store/api/cadenceApi";
+
+type CommitmentOut = components["schemas"]["CommitmentOut"];
+
+function openCommitmentPastDue(c: CommitmentOut): boolean {
+  if (c.status !== "open") return false;
+  if (!c.due_date) return false;
+  const due = new Date(`${c.due_date}T23:59:59`);
+  return due.getTime() < Date.now();
+}
 
 const NAV_ITEMS = [
   { id: "/", label: "Home", icon: () => (
@@ -31,12 +45,21 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  
-  // TODO: RTK Query - useGetProfile() or use session context replacing ADVISOR mock
+  const demo = isDemoMode();
+
+  const { data: apiCommitments = [] } = useListCommitmentsQuery({}, { skip: demo });
+  const { data: todayBrief } = useTodayBriefQuery(undefined, { skip: demo });
+
   const advisor = ADVISOR;
-  
-  // TODO: RTK Query - useListCommitmentsQuery() to compute overdue instead of mock CLIENTS
-  const overdueCount = CLIENTS.reduce((s, c) => s + c.commitments.filter(cm => cm.status === "overdue").length, 0);
+
+  const overdueCount = useMemo(() => {
+    if (demo) {
+      return CLIENTS.reduce((s, c) => s + c.commitments.filter((cm) => cm.status === "overdue").length, 0);
+    }
+    return apiCommitments.filter(openCommitmentPastDue).length;
+  }, [demo, apiCommitments]);
+
+  const briefBadgeCount = demo ? 3 : todayBrief?.has_brief ? 1 : 0;
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#F0F2F7] font-sans">
@@ -51,7 +74,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="flex flex-col gap-px">
             {NAV_ITEMS.map((item) => {
               const isActive = pathname === item.id;
-              const badge = item.id === "/brief" ? 3 : item.id === "/commitments" ? overdueCount : null;
+              const badge =
+                item.id === "/brief" ? briefBadgeCount : item.id === "/commitments" ? overdueCount : null;
               return (
                 <Link
                   key={item.id}

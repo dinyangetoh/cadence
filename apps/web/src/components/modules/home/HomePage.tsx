@@ -36,8 +36,7 @@ export function HomePage() {
     .slice(0, 6);
 
   const handleClientClick = (id: string) => {
-    // Navigate or open client modal
-    console.log("Client clicked", id);
+    router.push(`/people?c=${encodeURIComponent(id)}`);
   };
 
   return (

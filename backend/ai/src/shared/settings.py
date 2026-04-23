@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Any
 
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -63,6 +65,14 @@ class Settings(BaseSettings):
     temp_concierge: float = 0.2
     temp_companion: float = 0.7
     temp_quality: float = 0.0
+
+    @field_validator("temp_concierge", "temp_companion", "temp_quality", mode="before")
+    @classmethod
+    def temperature_empty_env_means_default(cls, v: Any, info: ValidationInfo) -> Any:
+        if v == "" or v is None:
+            defaults = {"temp_concierge": 0.2, "temp_companion": 0.7, "temp_quality": 0.0}
+            return defaults[str(info.field_name)]
+        return v
 
 
 @lru_cache(maxsize=1)

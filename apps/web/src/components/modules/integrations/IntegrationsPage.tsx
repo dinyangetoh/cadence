@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+
 import { TopBar } from "@/components/modules/shell/TopBar";
 import { INTEGRATIONS } from "@/lib/mockData";
+import { useGoogleCalendarStartMutation } from "@/store/api/cadenceApi";
 
 const LogoBox = ({ logo, color }: { logo: string; color: string }) => (
   <div
@@ -23,15 +25,35 @@ const logoColors: Record<string, string> = {
 };
 
 export function IntegrationsPage() {
-  const [connected, setConnected] = useState<Record<string, boolean>>({ gcal: true, telegram: true });
+  const [connected, setConnected] = useState<Record<string, boolean>>({ gcal: false, telegram: false });
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [startGoogle, { isLoading: googleStarting }] = useGoogleCalendarStartMutation();
 
   const allCategories = ["All", ...INTEGRATIONS.map((g) => g.category)];
   const totalConnected = Object.values(connected).filter(Boolean).length;
 
-  // TODO: Use RTK Mutations for Connect/Disconnect integrations
   const toggle = (id: string) => setConnected((c) => ({ ...c, [id]: !c[id] }));
+
+  async function handleConnect(itemId: string, hasBadge?: string) {
+    setGoogleError(null);
+    if (hasBadge) return;
+    if (itemId === "gcal") {
+      try {
+        const out = await startGoogle().unwrap();
+        window.location.href = out.url;
+      } catch {
+        setGoogleError("Google Calendar OAuth could not start (check Nest Google OAuth env).");
+      }
+      return;
+    }
+    if (itemId === "telegram") {
+      toggle(itemId);
+      return;
+    }
+    setGoogleError("This integration has no connect API on the BFF yet.");
+  }
 
   const filtered = INTEGRATIONS
     .map((group) => ({
@@ -81,6 +103,8 @@ export function IntegrationsPage() {
           </div>
         </div>
       </div>
+
+      {googleError ? <p className="mb-4 px-8 text-[13px] text-red-600">{googleError}</p> : null}
 
       {/* Controls */}
       <div className="mb-7 flex flex-wrap items-center gap-4 px-8">
@@ -139,6 +163,9 @@ export function IntegrationsPage() {
                           )}
                         </div>
                         <div className="mt-1 text-[12px] leading-relaxed text-gray-500">{item.desc}</div>
+                        {item.id !== "gcal" && item.id !== "telegram" ? (
+                          <div className="mt-1 text-[11px] font-medium text-amber-700">BFF connect flow not available</div>
+                        ) : null}
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1">
@@ -153,14 +180,37 @@ export function IntegrationsPage() {
 
                       {!item.badge ? (
                         <button
-                          className={`cursor-pointer rounded-lg border-none px-4 py-[7px] text-[12px] font-bold transition-colors font-sans
+                          type="button"
+                          disabled={googleStarting && item.id === "gcal"}
+                          className={`cursor-pointer rounded-lg border-none px-4 py-[7px] text-[12px] font-bold transition-colors font-sans disabled:opacity-50
                             ${isConnected ? "bg-gray-100 text-gray-500 hover:bg-gray-200" : "bg-blue-600 text-white hover:bg-blue-700"}`}
-                          onClick={() => toggle(item.id)}
+                          onClick={() => {
+                            if (item.badge) return;
+                            if (item.id === "telegram") {
+                              toggle(item.id);
+                              return;
+                            }
+                            if (item.id === "gcal" && !isConnected) {
+                              void handleConnect(item.id, item.badge);
+                              return;
+                            }
+                            void handleConnect(item.id, item.badge);
+                          }}
                         >
-                          {isConnected ? "Disconnect" : "Connect"}
+                          {googleStarting && item.id === "gcal"
+                            ? "Redirecting…"
+                            : isConnected
+                              ? item.id === "telegram"
+                                ? "Disconnect"
+                                : "Connected"
+                              : "Connect"}
                         </button>
                       ) : (
-                        <button className="cursor-not-allowed rounded-lg border-none bg-gray-100 px-3.5 py-[7px] text-[12px] font-semibold text-gray-400 font-sans" disabled>
+                        <button
+                          type="button"
+                          className="cursor-not-allowed rounded-lg border-none bg-gray-100 px-3.5 py-[7px] text-[12px] font-semibold text-gray-400 font-sans"
+                          disabled
+                        >
                           {item.badge}
                         </button>
                       )}

@@ -15,6 +15,10 @@ def apply_langsmith_env(settings: Settings) -> None:
     os.environ["LANGCHAIN_API_KEY"] = settings.langsmith_api_key
     if settings.langsmith_project:
         os.environ["LANGCHAIN_PROJECT"] = settings.langsmith_project
+    if settings.langsmith_endpoint:
+        ep = settings.langsmith_endpoint.rstrip("/")
+        os.environ["LANGSMITH_ENDPOINT"] = ep
+        os.environ["LANGCHAIN_ENDPOINT"] = ep
 
 
 def configure_logging() -> None:

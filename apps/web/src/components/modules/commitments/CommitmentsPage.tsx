@@ -1,25 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+
 import { TopBar } from "@/components/modules/shell/TopBar";
+import type { components } from "@/lib/api-types";
+import { isDemoMode } from "@/lib/clientConfig";
 import { CLIENTS, MORNING_BRIEF } from "@/lib/mockData";
 import { Commitment } from "@/lib/types";
+import {
+  useCreateCommitmentMutation,
+  useListCommitmentsQuery,
+  usePatchCommitmentMutation,
+  useTodayBriefQuery,
+} from "@/store/api/cadenceApi";
 
-// Flatten all commitments
-const initialCommitments = CLIENTS.flatMap((c) =>
-  c.commitments.map((cm) => ({
+type CommitmentOut = components["schemas"]["CommitmentOut"];
+
+const fmt = (n: number) => (n >= 1000000 ? `$${(n / 1000000).toFixed(1)}M` : `$${(n / 1000).toFixed(0)}K`);
+
+type UiRow = {
+  id: string;
+  title: string;
+  clientId: string;
+  clientName: string;
+  clientInitials: string;
+  clientRisk: "red" | "amber" | "green";
+  clientAUM: number;
+  due: number | null;
+  status: "overdue" | "pending" | "completed";
+};
+
+function daysUntilDue(iso: string | null): number | null {
+  if (!iso) return null;
+  const d = new Date(`${iso}T12:00:00`);
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  return Math.round((d.getTime() - now.getTime()) / 86_400_000);
+}
+
+function openPastDue(iso: string | null): boolean {
+  if (!iso) return false;
+  const due = new Date(`${iso}T23:59:59`);
+  return due.getTime() < Date.now();
+}
+
+function mapApiToUi(c: CommitmentOut): UiRow {
+  const done = c.status === "done" || c.status === "completed";
+  const overdue = !done && c.status === "open" && openPastDue(c.due_date ?? null);
+  const dueDays = daysUntilDue(c.due_date ?? null);
+  return {
+    id: c.id,
+    title: c.title,
+    clientId: "",
+    clientName: "General",
+    clientInitials: "—",
+    clientRisk: "green",
+    clientAUM: 0,
+    due: dueDays,
+    status: done ? "completed" : overdue ? "overdue" : "pending",
+  };
+}
+
+const initialCommitments: UiRow[] = CLIENTS.flatMap((c) =>
+  c.commitments.map((cm: Commitment) => ({
     ...cm,
-    id: `cm_${Math.random().toString(36).substr(2, 9)}`,
+    id: `cm_${Math.random().toString(36).slice(2, 11)}`,
     clientId: c.id,
     clientName: c.name,
     clientInitials: c.initials,
     clientRisk: c.risk,
     clientAUM: c.aum,
-  }))
+    due: cm.due,
+    status: cm.status === "done" ? ("completed" as const) : cm.status === "overdue" ? ("overdue" as const) : ("pending" as const),
+  })),
 );
-
-// Add a demo one as in mock
 initialCommitments.push({
   id: "cm_demo1",
   title: "Present business sale reinvestment strategy to Folake",
@@ -30,51 +85,35 @@ initialCommitments.push({
   clientAUM: 3200000,
   due: 5,
   status: "pending",
-} as any);
-
-const fmt = (n: number) => (n >= 1000000 ? `$${(n / 1000000).toFixed(1)}M` : `$${(n / 1000).toFixed(0)}K`);
+});
 
 export function CommitmentsPage() {
   const router = useRouter();
+  const demo = isDemoMode();
+  const [localDemo, setLocalDemo] = useState<UiRow[]>(initialCommitments);
 
-  // TODO: RTK Query - useListCommitmentsQuery() & useTodayBriefQuery()
-  const [commitments, setCommitments] = useState<any[]>(initialCommitments);
+  const { data: apiList = [], isLoading: apiLoading } = useListCommitmentsQuery(
+    { statusFilter: "all" },
+    { skip: demo },
+  );
+  const { data: todayBrief } = useTodayBriefQuery(undefined, { skip: demo });
+  const [createCommitment, { isLoading: creating }] = useCreateCommitmentMutation();
+  const [patchCommitment, { isLoading: patching }] = usePatchCommitmentMutation();
+
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState("");
   const [newClient, setNewClient] = useState("");
   const [saved, setSaved] = useState(false);
   const [filter, setFilter] = useState("all");
+  const [apiError, setApiError] = useState<string | null>(null);
 
   const brief = MORNING_BRIEF;
+  const briefDate = demo ? brief.date : todayBrief?.day ?? brief.date;
 
-  // TODO: RTK Query - useCreateCommitmentMutation()
-  const addCommitment = () => {
-    if (!newTitle.trim()) return;
-    const client = CLIENTS.find((c) => c.id === newClient);
-    const daysUntil = newDate ? Math.round((new Date(newDate).getTime() - new Date().getTime()) / 86400000) : null;
-    const newCm = {
-      id: "cm_" + Date.now(),
-      title: newTitle,
-      clientId: newClient || null,
-      clientName: client?.name || "General",
-      clientInitials: client?.initials || "—",
-      clientRisk: client?.risk || "green",
-      clientAUM: client?.aum || 0,
-      due: daysUntil,
-      status: daysUntil !== null && daysUntil < 0 ? "overdue" : "pending",
-    };
-    setCommitments((c) => [...c, newCm]);
-    setNewTitle("");
-    setNewDate("");
-    setNewClient("");
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  // TODO: RTK Query - useUpdateCommitmentMutation()
-  const markDone = (id: string) => {
-    setCommitments((cs) => cs.map((c) => (c.id === id ? { ...c, status: "completed" } : c)));
-  };
+  const commitments = useMemo(() => {
+    if (demo) return localDemo;
+    return apiList.map(mapApiToUi);
+  }, [demo, localDemo, apiList]);
 
   const overdue = commitments.filter((c) => c.status === "overdue");
   const pending = commitments.filter((c) => c.status === "pending");
@@ -87,6 +126,68 @@ export function CommitmentsPage() {
     return true;
   });
 
+  async function addCommitment() {
+    if (!newTitle.trim()) return;
+    setApiError(null);
+    if (demo) {
+      const client = CLIENTS.find((c) => c.id === newClient);
+      const daysUntil = newDate ? Math.round((new Date(newDate).getTime() - Date.now()) / 86_400_000) : null;
+      const newCm: UiRow = {
+        id: "cm_" + Date.now(),
+        title: newTitle,
+        clientId: newClient || "",
+        clientName: client?.name || "General",
+        clientInitials: client?.initials || "—",
+        clientRisk: client?.risk || "green",
+        clientAUM: client?.aum || 0,
+        due: daysUntil,
+        status: daysUntil !== null && daysUntil < 0 ? "overdue" : "pending",
+      };
+      setLocalDemo((c) => [...c, newCm]);
+      setNewTitle("");
+      setNewDate("");
+      setNewClient("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+      return;
+    }
+    try {
+      await createCommitment({
+        title: newTitle.trim(),
+        type: "personal",
+        priority: "medium",
+        due_date: newDate || null,
+        notes: null,
+      }).unwrap();
+      setNewTitle("");
+      setNewDate("");
+      setNewClient("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      setApiError("Could not create commitment.");
+    }
+  }
+
+  async function markDone(id: string) {
+    setApiError(null);
+    if (demo) {
+      setLocalDemo((cs) => cs.map((c) => (c.id === id ? { ...c, status: "completed" as const } : c)));
+      return;
+    }
+    try {
+      await patchCommitment({ id, body: { status: "done" } }).unwrap();
+    } catch {
+      setApiError("Could not update commitment.");
+    }
+  }
+
+  const riskAumOverdue = demo
+    ? 4_230_000
+    : overdue.length > 0
+      ? overdue.reduce((s, c) => s + c.clientAUM, 0)
+      : 0;
+
   return (
     <div className="box-border min-h-full px-8 pb-10">
       <TopBar
@@ -94,52 +195,58 @@ export function CommitmentsPage() {
         subtitle={`${overdue.length} overdue · ${pending.length} pending · ${done.length} completed`}
       />
 
-      {/* Today's brief card */}
       <div className="mb-6 rounded-[14px] bg-[#0D1B3E] px-6 py-5">
         <div className="mb-3.5 flex items-center justify-between">
           <div>
-            <div className="text-[14px] font-bold text-white">Today's brief</div>
-            <div className="mt-0.5 text-[12px] text-white/60">{brief.date}</div>
+            <div className="text-[14px] font-bold text-white">Today&apos;s brief</div>
+            <div className="mt-0.5 text-[12px] text-white/60">{briefDate}</div>
           </div>
           <div className="text-[20px]">☀️</div>
         </div>
         <div className="flex flex-col gap-2">
-          {[
-            {
-              label: "URGENT",
-              color: "text-red-500",
-              bg: "bg-red-500/10",
-              text: `${brief.one_action.client} — ${brief.one_action.message.split(".")[0]}.`,
-            },
-            {
-              label: "RADAR",
-              color: "text-amber-500",
-              bg: "bg-amber-500/10",
-              text: `${brief.radar.client} — ${brief.radar.message.split(".")[0]}.`,
-            },
-            {
-              label: "FLAG",
-              color: "text-purple-400",
-              bg: "bg-purple-500/10",
-              text: `${brief.flag.client} — ${brief.flag.message.split(".")[0]}.`,
-            },
-          ].map((item) => (
-            <div key={item.label} className="flex items-start gap-2.5">
-              <span
-                className={`shrink-0 rounded-[4px] px-[6px] py-[2px] text-[10px] font-extrabold tracking-[0.5px] ${item.bg} ${item.color}`}
-              >
-                {item.label}
-              </span>
-              <span className="text-[13px] text-white/80">{item.text}</span>
-            </div>
-          ))}
+          {!demo && todayBrief?.has_brief && todayBrief.body ? (
+            <p className="m-0 whitespace-pre-wrap text-[13px] leading-relaxed text-white/85">{todayBrief.body}</p>
+          ) : (
+            [
+              {
+                label: "URGENT",
+                color: "text-red-500",
+                bg: "bg-red-500/10",
+                text: `${brief.one_action.client} — ${brief.one_action.message.split(".")[0]}.`,
+              },
+              {
+                label: "RADAR",
+                color: "text-amber-500",
+                bg: "bg-amber-500/10",
+                text: `${brief.radar.client} — ${brief.radar.message.split(".")[0]}.`,
+              },
+              {
+                label: "FLAG",
+                color: "text-purple-400",
+                bg: "bg-purple-500/10",
+                text: `${brief.flag.client} — ${brief.flag.message.split(".")[0]}.`,
+              },
+            ].map((item) => (
+              <div key={item.label} className="flex items-start gap-2.5">
+                <span
+                  className={`shrink-0 rounded-[4px] px-[6px] py-[2px] text-[10px] font-extrabold tracking-[0.5px] ${item.bg} ${item.color}`}
+                >
+                  {item.label}
+                </span>
+                <span className="text-[13px] text-white/80">{item.text}</span>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
+      {!demo && apiLoading ? (
+        <p className="text-[14px] text-[#6B7280]">Loading commitments…</p>
+      ) : null}
+      {apiError ? <p className="mb-3 text-[14px] text-red-600">{apiError}</p> : null}
+
       <div className="flex gap-5">
-        {/* Left — commitments list */}
         <div className="flex-[1.4]">
-          {/* Summary chips */}
           <div className="mb-4 flex gap-2">
             {[
               { key: "all", label: "All", count: commitments.length, color: "text-gray-500", bg: "bg-gray-100", activeBg: "bg-gray-500" },
@@ -149,6 +256,7 @@ export function CommitmentsPage() {
             ].map((f) => (
               <button
                 key={f.key}
+                type="button"
                 onClick={() => setFilter(f.key)}
                 className={`flex cursor-pointer items-center gap-[6px] rounded-lg border-none px-[14px] py-[7px] text-[12px] font-bold transition-colors
                   ${filter === f.key ? `${f.activeBg} text-white` : `${f.bg} ${f.color}`}`}
@@ -165,7 +273,7 @@ export function CommitmentsPage() {
             {filtered.map((cm) => (
               <div
                 key={cm.id}
-                className={`flex items-center justify-between border-b border-gray-50 p-[16px_20px] gap-3 last:border-0 ${cm.status === "completed" ? "opacity-55" : ""}`}
+                className={`flex items-center justify-between gap-3 border-b border-gray-50 p-[16px_20px] last:border-0 ${cm.status === "completed" ? "opacity-55" : ""}`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3.5">
                   <div
@@ -189,10 +297,16 @@ export function CommitmentsPage() {
                       {cm.title}
                     </div>
                     <button
-                      className="mt-0.5 cursor-pointer border-none bg-transparent p-0 text-[12px] font-medium text-blue-600"
-                      onClick={() => router.push(`/people/${cm.clientId}`)}
+                      type="button"
+                      className="mt-0.5 cursor-pointer border-none bg-transparent p-0 text-left text-[12px] font-medium text-blue-600"
+                      onClick={() =>
+                        cm.clientId
+                          ? router.push(`/people?c=${encodeURIComponent(cm.clientId)}`)
+                          : router.push("/people")
+                      }
                     >
-                      {cm.clientName} {cm.clientAUM > 0 && `· ${fmt(cm.clientAUM)}`}
+                      {cm.clientName}
+                      {cm.clientAUM > 0 ? ` · ${fmt(cm.clientAUM)}` : ""}
                     </button>
                   </div>
                 </div>
@@ -211,8 +325,10 @@ export function CommitmentsPage() {
                   )}
                   {cm.status !== "completed" && (
                     <button
-                      onClick={() => markDone(cm.id)}
-                      className="cursor-pointer rounded-md border-none bg-gray-100 px-3 py-1.5 text-[12px] font-semibold text-gray-700 hover:bg-gray-200"
+                      type="button"
+                      disabled={patching}
+                      onClick={() => void markDone(cm.id)}
+                      className="cursor-pointer rounded-md border-none bg-gray-100 px-3 py-1.5 text-[12px] font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
                     >
                       Mark done
                     </button>
@@ -223,48 +339,61 @@ export function CommitmentsPage() {
           </div>
         </div>
 
-        {/* Right — add form */}
         <div className="flex-[0.7]">
           <div className="rounded-[14px] bg-white p-[22px_24px] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
             <div className="mb-[18px] text-[15px] font-bold text-[#0F1B3D]">Add commitment</div>
-            
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.4px] text-gray-400">What did you commit to?</label>
+
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.4px] text-gray-400">
+              What did you commit to?
+            </label>
             <input
-              className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 outline-none font-sans text-[13px] text-gray-900 focus:border-blue-500"
+              className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 font-sans text-[13px] text-gray-900 outline-none focus:border-blue-500"
               placeholder="e.g. Send infrastructure bond analysis"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addCommitment()}
+              onKeyDown={(e) => e.key === "Enter" && void addCommitment()}
             />
-            
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.4px] text-gray-400">Client (optional)</label>
-            <select
-              className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 outline-none font-sans text-[13px] text-gray-900 focus:border-blue-500"
-              value={newClient}
-              onChange={(e) => setNewClient(e.target.value)}
-            >
-              <option value="">Select client</option>
-              {CLIENTS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            
+
+            {demo ? (
+              <>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.4px] text-gray-400">
+                  Client (optional)
+                </label>
+                <select
+                  className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 font-sans text-[13px] text-gray-900 outline-none focus:border-blue-500"
+                  value={newClient}
+                  onChange={(e) => setNewClient(e.target.value)}
+                >
+                  <option value="">Select client</option>
+                  {CLIENTS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <p className="mb-3.5 text-[12px] leading-snug text-[#6B7280]">
+                Client linking on create will follow when the BFF accepts a person reference on commitments.
+              </p>
+            )}
+
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.4px] text-gray-400">Due date (optional)</label>
             <input
               type="date"
-              className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 outline-none font-sans text-[13px] text-gray-900 focus:border-blue-500"
+              className="mb-3.5 box-border block w-full rounded-lg border-1.5 border-gray-200 bg-white px-3.5 py-2.5 font-sans text-[13px] text-gray-900 outline-none focus:border-blue-500"
               value={newDate}
               onChange={(e) => setNewDate(e.target.value)}
             />
-            
+
             <button
-              className={`w-full cursor-pointer rounded-lg border-none px-3 py-2.5 font-sans text-[14px] font-semibold text-white transition-colors
+              type="button"
+              disabled={creating}
+              className={`w-full cursor-pointer rounded-lg border-none px-3 py-2.5 font-sans text-[14px] font-semibold text-white transition-colors disabled:opacity-50
                 ${saved ? "bg-green-500" : "bg-[#0D1B3E] hover:bg-black"}`}
-              onClick={addCommitment}
+              onClick={() => void addCommitment()}
             >
-              {saved ? "✓ Saved" : "Add commitment"}
+              {saved ? "✓ Saved" : creating ? "Saving…" : "Add commitment"}
             </button>
           </div>
 
@@ -272,8 +401,18 @@ export function CommitmentsPage() {
             <div className="mt-4 rounded-[14px] border border-amber-200 bg-amber-50 p-[22px_24px] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
               <div className="mb-2 text-[13px] font-bold text-amber-800">Revenue at risk</div>
               <div className="text-[13px] leading-relaxed text-amber-900">
-                <b className="text-red-500">$4.23M</b> in overdue commitments across {overdue.length} clients.<br />
-                Fulfil these this week to protect <b>~$38K</b> in annual fees.
+                {demo ? (
+                  <>
+                    <b className="text-red-500">$4.23M</b> in overdue commitments across {overdue.length} clients.
+                    <br />
+                    Fulfil these this week to protect <b>~$38K</b> in annual fees.
+                  </>
+                ) : (
+                  <>
+                    <b className="text-red-500">{fmt(riskAumOverdue || 0)}</b> AUM on clients with overdue-style
+                    commitments ({overdue.length} items). Tie people to commitments in the API to refine this view.
+                  </>
+                )}
               </div>
             </div>
           )}

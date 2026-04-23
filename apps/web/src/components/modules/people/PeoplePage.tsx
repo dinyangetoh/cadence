@@ -9,7 +9,12 @@ import { RiskBadge } from "@/components/ui/RiskBadge";
 import { isDemoMode } from "@/lib/clientConfig";
 import { CLIENTS } from "@/lib/mockData";
 import { clientToPeopleCard, personToPeopleCard, type PeopleCardModel } from "@/lib/peopleViewModel";
-import { useListPeopleQuery } from "@/store/api/cadenceApi";
+import {
+  useCreatePersonInteractionMutation,
+  useCreatePersonMutation,
+  useListPeopleQuery,
+  useListPersonInteractionsQuery,
+} from "@/store/api/cadenceApi";
 
 const fmt = (n: number) => (n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : `$${(n / 1_000).toFixed(0)}K`);
 
@@ -52,9 +57,23 @@ export function PeoplePage() {
   const [sort, setSort] = useState<"risk" | "aum" | "contact">("risk");
   const [draftRow, setDraftRow] = useState<PeopleCardModel | null>(null);
   const [stubModal, setStubModal] = useState<"log" | "import" | "add" | null>(null);
+  const [addName, setAddName] = useState("");
+  const [addRelationship, setAddRelationship] = useState("client");
+  const [addNotes, setAddNotes] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [logPersonId, setLogPersonId] = useState("");
+  const [logSummary, setLogSummary] = useState("");
+  const [logError, setLogError] = useState<string | null>(null);
+  const [createPerson, { isLoading: creatingPerson }] = useCreatePersonMutation();
+  const [createInteraction, { isLoading: logging }] = useCreatePersonInteractionMutation();
 
   const { data: people = [], isLoading, isError: peopleError, error } = useListPeopleQuery(undefined, {
     skip: demo,
+  });
+
+  const draftPersonId = draftRow && !demo ? draftRow.id : "";
+  const { data: interactions = [] } = useListPersonInteractionsQuery(draftPersonId, {
+    skip: !draftPersonId || demo,
   });
 
   const unauthorized =
@@ -109,6 +128,51 @@ export function PeoplePage() {
       ? ((error as { data?: { detail?: string } })?.data?.detail ?? "Could not load people.")
       : null;
 
+  async function submitAddPerson() {
+    if (!addName.trim()) {
+      setAddError("Name is required.");
+      return;
+    }
+    setAddError(null);
+    try {
+      await createPerson({
+        name: addName.trim(),
+        relationship_type: addRelationship,
+        priority: "medium",
+        contact_cadence_days: 30,
+        notes: addNotes.trim() || null,
+      }).unwrap();
+      setAddName("");
+      setAddNotes("");
+      setAddRelationship("client");
+      setStubModal(null);
+    } catch {
+      setAddError("Could not create person.");
+    }
+  }
+
+  async function submitLogNote() {
+    if (!logPersonId) {
+      setLogError("Select a person.");
+      return;
+    }
+    if (!logSummary.trim()) {
+      setLogError("Enter a summary.");
+      return;
+    }
+    setLogError(null);
+    try {
+      await createInteraction({
+        personId: logPersonId,
+        body: { summary: logSummary.trim(), channel: "web" },
+      }).unwrap();
+      setLogSummary("");
+      setStubModal(null);
+    } catch {
+      setLogError("Could not save interaction.");
+    }
+  }
+
   if (!demo && isLoading && !peopleError) {
     return (
       <main className="box-border min-h-full bg-[#F0F2F7] px-8 py-8">
@@ -145,7 +209,12 @@ export function PeoplePage() {
           <div className="flex gap-2.5">
             <button
               type="button"
-              onClick={() => setStubModal("log")}
+              onClick={() => {
+                setLogPersonId(people[0]?.id ?? "");
+                setLogSummary("");
+                setLogError(null);
+                setStubModal("log");
+              }}
               className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 font-sans text-[13px] font-semibold text-[#374151] hover:bg-[#F9FAFB]"
             >
               Log note
@@ -159,7 +228,13 @@ export function PeoplePage() {
             </button>
             <button
               type="button"
-              onClick={() => setStubModal("add")}
+              onClick={() => {
+                setAddName("");
+                setAddNotes("");
+                setAddRelationship("client");
+                setAddError(null);
+                setStubModal("add");
+              }}
               className="cursor-pointer rounded-lg border-none bg-blue-600 px-[18px] py-2 font-sans text-[13px] font-semibold text-white hover:bg-blue-700"
             >
               + Add client
@@ -463,6 +538,22 @@ export function PeoplePage() {
             <p className="mt-5 whitespace-pre-wrap rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-4 font-sans text-[14px] leading-relaxed text-[#374151]">
               {draftBody}
             </p>
+            {!demo && interactions.length > 0 ? (
+              <div className="mt-5">
+                <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-[#9CA3AF]">Recent interactions</div>
+                <ul className="m-0 max-h-[200px] list-none space-y-2 overflow-auto p-0">
+                  {interactions.map((ix) => (
+                    <li key={ix.id} className="rounded-lg border border-[#F3F4F6] bg-white px-3 py-2 text-[12px] text-[#374151]">
+                      <span className="font-semibold text-[#6B7280]">
+                        {new Date(ix.occurred_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                      </span>
+                      {" · "}
+                      {ix.summary}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
@@ -488,7 +579,11 @@ export function PeoplePage() {
       {stubModal ? (
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/45 p-4"
-          onClick={() => setStubModal(null)}
+          onClick={() => {
+            setStubModal(null);
+            setAddError(null);
+            setLogError(null);
+          }}
           role="presentation"
         >
           <div
@@ -496,21 +591,117 @@ export function PeoplePage() {
             onClick={(e) => e.stopPropagation()}
             role="dialog"
           >
-            <div className="text-[16px] font-bold text-[#0F1B3D]">
-              {stubModal === "log" && "Log note"}
-              {stubModal === "import" && "Import CSV"}
-              {stubModal === "add" && "Add client"}
-            </div>
-            <p className="mt-3 text-[14px] leading-relaxed text-[#6B7280]">
-              This action will connect to the API in a later milestone. Use the inbox or commitments flows for now.
-            </p>
-            <button
-              type="button"
-              onClick={() => setStubModal(null)}
-              className="mt-5 cursor-pointer rounded-lg bg-[#0D1B3E] px-4 py-2 font-sans text-[13px] font-semibold text-white"
-            >
-              OK
-            </button>
+            {stubModal === "add" && !demo ? (
+              <>
+                <div className="text-[16px] font-bold text-[#0F1B3D]">Add client</div>
+                <label className="mt-4 mb-1 block text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF]">Name</label>
+                <input
+                  className="box-border w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-[14px] outline-none focus:border-blue-500"
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                  placeholder="Client name"
+                />
+                <label className="mt-3 mb-1 block text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF]">
+                  Relationship
+                </label>
+                <select
+                  className="box-border w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-[14px] outline-none"
+                  value={addRelationship}
+                  onChange={(e) => setAddRelationship(e.target.value)}
+                >
+                  <option value="client">Client</option>
+                  <option value="friend">Friend</option>
+                  <option value="prospect">Prospect</option>
+                </select>
+                <label className="mt-3 mb-1 block text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF]">Notes (optional)</label>
+                <textarea
+                  className="box-border min-h-[80px] w-full resize-y rounded-lg border border-[#E5E7EB] px-3 py-2 text-[14px] outline-none focus:border-blue-500"
+                  value={addNotes}
+                  onChange={(e) => setAddNotes(e.target.value)}
+                  placeholder="Context Cadence should remember"
+                />
+                {addError ? <p className="mt-2 text-[13px] text-red-600">{addError}</p> : null}
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={creatingPerson}
+                    onClick={() => void submitAddPerson()}
+                    className="cursor-pointer rounded-lg border-none bg-[#0D1B3E] px-4 py-2 font-sans text-[13px] font-semibold text-white disabled:opacity-50"
+                  >
+                    {creatingPerson ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStubModal(null)}
+                    className="cursor-pointer rounded-lg border-none bg-[#F3F4F6] px-4 py-2 font-sans text-[13px] font-semibold text-[#374151]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : stubModal === "log" && !demo ? (
+              <>
+                <div className="text-[16px] font-bold text-[#0F1B3D]">Log note</div>
+                <label className="mt-4 mb-1 block text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF]">Client</label>
+                <select
+                  className="box-border w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-[14px] outline-none"
+                  value={logPersonId}
+                  onChange={(e) => setLogPersonId(e.target.value)}
+                >
+                  <option value="">Select person</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <label className="mt-3 mb-1 block text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF]">Summary</label>
+                <textarea
+                  className="box-border min-h-[100px] w-full resize-y rounded-lg border border-[#E5E7EB] px-3 py-2 text-[14px] outline-none focus:border-blue-500"
+                  value={logSummary}
+                  onChange={(e) => setLogSummary(e.target.value)}
+                  placeholder="What happened on the call or meeting?"
+                />
+                {logError ? <p className="mt-2 text-[13px] text-red-600">{logError}</p> : null}
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={logging}
+                    onClick={() => void submitLogNote()}
+                    className="cursor-pointer rounded-lg border-none bg-[#0D1B3E] px-4 py-2 font-sans text-[13px] font-semibold text-white disabled:opacity-50"
+                  >
+                    {logging ? "Saving…" : "Save note"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStubModal(null)}
+                    className="cursor-pointer rounded-lg border-none bg-[#F3F4F6] px-4 py-2 font-sans text-[13px] font-semibold text-[#374151]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[16px] font-bold text-[#0F1B3D]">
+                  {stubModal === "log" && "Log note"}
+                  {stubModal === "import" && "Import CSV"}
+                  {stubModal === "add" && "Add client"}
+                </div>
+                <p className="mt-3 text-[14px] leading-relaxed text-[#6B7280]">
+                  {stubModal === "import"
+                    ? "CSV import is not wired to the API yet."
+                    : "In demo mode, add client and log note use mock data only. Turn off NEXT_PUBLIC_DEMO_MODE and sign in to use live APIs."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setStubModal(null)}
+                  className="mt-5 cursor-pointer rounded-lg bg-[#0D1B3E] px-4 py-2 font-sans text-[13px] font-semibold text-white"
+                >
+                  OK
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import type { ReactNode } from "react";
 import { useCallback, useMemo } from "react";
 import { useDispatch } from "react-redux";
@@ -10,7 +10,13 @@ import { useDispatch } from "react-redux";
 import { isDemoMode } from "@/lib/clientConfig";
 import type { components } from "@/lib/api-types";
 import { ADVISOR, CLIENTS } from "@/lib/mockData";
-import { cadenceApi, useListCommitmentsQuery, useLogoutMutation, useTodayBriefQuery } from "@/store/api/cadenceApi";
+import {
+  cadenceApi,
+  useListCommitmentsQuery,
+  useListPeopleQuery,
+  useLogoutMutation,
+  useTodayBriefQuery,
+} from "@/store/api/cadenceApi";
 
 type CommitmentOut = components["schemas"]["CommitmentOut"];
 
@@ -19,6 +25,14 @@ function openCommitmentPastDue(c: CommitmentOut): boolean {
   if (!c.due_date) return false;
   const due = new Date(`${c.due_date}T23:59:59`);
   return due.getTime() < Date.now();
+}
+
+function sidebarInitials(label: string): string {
+  const t = label.trim();
+  if (!t) return "?";
+  const parts = t.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0]![0]! + parts[1]![0]!).toUpperCase();
+  return t.slice(0, 2).toUpperCase();
 }
 
 const NAV_ITEMS = [
@@ -48,6 +62,7 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const dispatch = useDispatch();
+  const { data: session } = useSession();
   const demo = isDemoMode();
   const [logoutNest] = useLogoutMutation();
 
@@ -63,8 +78,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const { data: apiCommitments = [] } = useListCommitmentsQuery({}, { skip: demo });
   const { data: todayBrief } = useTodayBriefQuery(undefined, { skip: demo });
+  const { data: people = [] } = useListPeopleQuery(undefined, { skip: demo });
 
   const advisor = ADVISOR;
+  const chipName = demo
+    ? advisor.name
+    : session?.user?.name?.trim() || session?.user?.email?.split("@")[0] || advisor.name;
+  const chipFirm = demo ? advisor.firm : people.length ? `${people.length} people · live` : "Cadence";
+  const userInitials = demo ? advisor.initials : sidebarInitials(chipName);
 
   const overdueCount = useMemo(() => {
     if (demo) {
@@ -119,11 +140,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-[9px] rounded-lg bg-white/5 px-2.5 py-[9px]">
             <div className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">
-              {advisor.initials}
+              {userInitials}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[12px] font-semibold text-white">{advisor.name}</div>
-              <div className="truncate text-[11px] text-white/40">{advisor.firm}</div>
+              <div className="truncate text-[12px] font-semibold text-white">{chipName}</div>
+              <div className="truncate text-[11px] text-white/40">{chipFirm}</div>
             </div>
             <button
               type="button"

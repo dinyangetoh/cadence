@@ -66,6 +66,14 @@ export function HomePage() {
     advisor.name.split(" ")[0] ??
     "there";
 
+  const totalAumDisplay = useMemo(() => {
+    if (demo) return advisor.aum_total;
+    if (peopleLoading || !peopleOk) return advisor.aum_total;
+    return people.reduce((s, p) => s + (p.aum_usd != null && String(p.aum_usd) !== "" ? Number(p.aum_usd) : 0), 0);
+  }, [demo, people, peopleLoading, peopleOk, advisor.aum_total]);
+
+  const clientCountDisplay = demo ? advisor.clients_total : peopleOk ? people.length : advisor.clients_total;
+
   const redClients = clients.filter((c) => c.risk === "red");
   const riskAUM = redClients.reduce((s, c) => s + c.aum, 0);
   const annualRisk = Math.round(riskAUM * 0.009);
@@ -112,8 +120,8 @@ export function HomePage() {
       <div className="mb-5 grid grid-cols-4 gap-4">
         <StatCard
           label="Total AUM"
-          value={fmt(advisor.aum_total)}
-          sub={`Across ${advisor.clients_total} clients`}
+          value={fmt(totalAumDisplay)}
+          sub={`Across ${clientCountDisplay} clients`}
           icon={
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="12" y1="1" x2="12" y2="23" />

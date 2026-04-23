@@ -7,6 +7,7 @@ import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
 import { getSession } from "next-auth/react";
 
 import type { components } from "@/lib/api-types";
+import type { NestPersonInteractionRow } from "@/lib/nestContract";
 import { apiBase } from "@/lib/clientConfig";
 import { clearSession } from "@/lib/session";
 
@@ -19,6 +20,9 @@ type MessageAccepted = components["schemas"]["MessageAccepted"];
 type PersonOut = components["schemas"]["PersonOut"];
 type CommitmentOut = components["schemas"]["CommitmentOut"];
 type CommitmentCreate = components["schemas"]["CommitmentCreate"];
+type CommitmentPatch = components["schemas"]["CommitmentPatch"];
+type PersonCreate = components["schemas"]["PersonCreate"];
+type PersonPatch = components["schemas"]["PersonPatch"];
 type BriefTodayOut = components["schemas"]["BriefTodayOut"];
 type GoogleStartOut = components["schemas"]["GoogleStartOut"];
 type ModelOverridesOut = components["schemas"]["ModelOverridesOut"];
@@ -103,11 +107,12 @@ export const cadenceApi = createApi({
       query: () => "/people",
       providesTags: [{ type: "Person" as const, id: "LIST" }],
     }),
-    listCommitments: build.query<CommitmentOut[], { statusFilter?: string | null } | void>({
-      query: (arg) => ({
-        url: "/commitments",
-        params: { status_filter: arg?.statusFilter ?? "open" },
-      }),
+    listCommitments: build.query<CommitmentOut[], { statusFilter?: string | null | "all" } | void>({
+      query: (arg) => {
+        const sf = arg?.statusFilter;
+        if (sf === "all") return { url: "/commitments" };
+        return { url: "/commitments", params: { status_filter: sf ?? "open" } };
+      },
       providesTags: [{ type: "Commitment" as const, id: "LIST" }],
     }),
     createCommitment: build.mutation<CommitmentOut, CommitmentCreate>({
@@ -117,6 +122,48 @@ export const cadenceApi = createApi({
         body,
       }),
       invalidatesTags: [{ type: "Commitment", id: "LIST" }, { type: "Brief", id: "TODAY" }],
+    }),
+    patchCommitment: build.mutation<CommitmentOut, { id: string; body: CommitmentPatch }>({
+      query: ({ id, body }) => ({
+        url: `/commitments/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: [{ type: "Commitment", id: "LIST" }, { type: "Brief", id: "TODAY" }],
+    }),
+    createPerson: build.mutation<PersonOut, PersonCreate>({
+      query: (body) => ({
+        url: "/people",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [{ type: "Person", id: "LIST" }],
+    }),
+    patchPerson: build.mutation<PersonOut, { personId: string; body: PersonPatch }>({
+      query: ({ personId, body }) => ({
+        url: `/people/${personId}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: [{ type: "Person", id: "LIST" }],
+    }),
+    listPersonInteractions: build.query<NestPersonInteractionRow[], string>({
+      query: (personId) => `/people/${personId}/interactions`,
+      providesTags: (_r, _e, personId) => [{ type: "Person" as const, id: `ix:${personId}` }],
+    }),
+    createPersonInteraction: build.mutation<
+      NestPersonInteractionRow,
+      { personId: string; body: { summary: string; channel?: string; sentiment?: string | null } }
+    >({
+      query: ({ personId, body }) => ({
+        url: `/people/${personId}/interactions`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_r, _e, { personId }) => [
+        { type: "Person", id: "LIST" },
+        { type: "Person", id: `ix:${personId}` },
+      ],
     }),
     todayBrief: build.query<BriefTodayOut, void>({
       query: () => "/briefs/today",
@@ -153,6 +200,11 @@ export const {
   useListPeopleQuery,
   useListCommitmentsQuery,
   useCreateCommitmentMutation,
+  usePatchCommitmentMutation,
+  useCreatePersonMutation,
+  usePatchPersonMutation,
+  useListPersonInteractionsQuery,
+  useCreatePersonInteractionMutation,
   useTodayBriefQuery,
   useGoogleCalendarStartMutation,
   useGetModelOverridesQuery,

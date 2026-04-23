@@ -1,32 +1,74 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useMemo } from "react";
+
 import { TopBar } from "@/components/modules/shell/TopBar";
 import { StatCard } from "@/components/ui/StatCard";
-import { RiskBadge, RiskDot } from "@/components/ui/RiskBadge";
+import { RiskBadge } from "@/components/ui/RiskBadge";
 import { DonutChart } from "@/components/ui/DonutChart";
 import { AumTrend } from "@/components/ui/AumTrend";
 
+import type { components } from "@/lib/api-types";
+import { isDemoMode } from "@/lib/clientConfig";
+import { mapPersonOutToClient } from "@/lib/mapPersonToClient";
 import { CLIENTS, MORNING_BRIEF, ADVISOR } from "@/lib/mockData";
 import { BriefItem } from "@/lib/types";
+import { useListCommitmentsQuery, useListPeopleQuery, useTodayBriefQuery } from "@/store/api/cadenceApi";
 
-// Formatting utility
+type CommitmentOut = components["schemas"]["CommitmentOut"];
+
 const fmt = (n: number) => (n >= 1000000 ? `$${(n / 1000000).toFixed(1)}M` : `$${(n / 1000).toFixed(0)}K`);
+
+function openCommitmentPastDue(c: CommitmentOut): boolean {
+  if (c.status !== "open") return false;
+  if (!c.due_date) return false;
+  const due = new Date(`${c.due_date}T23:59:59`);
+  return due.getTime() < Date.now();
+}
 
 export function HomePage() {
   const router = useRouter();
+  const { data: session } = useSession();
+  const demo = isDemoMode();
 
-  // TODO: RTK Query - useGetProfile()
+  const { data: people = [], isLoading: peopleLoading, isSuccess: peopleOk } = useListPeopleQuery(undefined, {
+    skip: demo,
+  });
+  const { data: apiCommitments = [] } = useListCommitmentsQuery({}, { skip: demo });
+  const { data: todayBrief } = useTodayBriefQuery(undefined, { skip: demo });
+
   const advisor = ADVISOR;
-  // TODO: RTK Query - useListClientsQuery()
-  const clients = CLIENTS;
-  // TODO: RTK Query - useTodayBriefQuery()
+
+  const clients = useMemo(() => {
+    if (demo) return CLIENTS;
+    if (peopleLoading || !peopleOk) return CLIENTS;
+    if (people.length === 0) return [];
+    return people.map(mapPersonOutToClient);
+  }, [demo, people, peopleLoading, peopleOk]);
+
   const brief = MORNING_BRIEF;
+  const briefDate = !demo && todayBrief?.day ? todayBrief.day : brief.date;
+  const apiBriefBody = !demo && todayBrief?.has_brief && todayBrief.body ? todayBrief.body : null;
+
+  const openCommitmentsCount = demo
+    ? clients.reduce((s, c) => s + c.openItems, 0)
+    : apiCommitments.filter((c) => c.status === "open").length;
+
+  const overdueCount = demo
+    ? clients.reduce((s, c) => s + c.commitments.filter((cm) => cm.status === "overdue").length, 0)
+    : apiCommitments.filter(openCommitmentPastDue).length;
+
+  const greetingName =
+    session?.user?.name?.split(" ")[0] ??
+    session?.user?.email?.split("@")[0] ??
+    advisor.name.split(" ")[0] ??
+    "there";
 
   const redClients = clients.filter((c) => c.risk === "red");
   const riskAUM = redClients.reduce((s, c) => s + c.aum, 0);
   const annualRisk = Math.round(riskAUM * 0.009);
-  const openCommitments = clients.reduce((s, c) => s + c.openItems, 0);
 
   const topClients = [...clients]
     .sort((a, b) => {
@@ -42,8 +84,8 @@ export function HomePage() {
   return (
     <div className="box-border min-h-full px-8 pb-10">
       <TopBar
-        title={`Good morning, ${advisor.name.split(" ")[0]}.`}
-        subtitle={brief.date}
+        title={`Good morning, ${greetingName}.`}
+        subtitle={briefDate}
         actions={
           <button className="flex cursor-pointer items-center gap-[7px] rounded-lg border-none bg-[#0D1B3E] px-4 py-[9px] font-sans text-[13px] font-semibold text-white">
             <svg
@@ -94,10 +136,8 @@ export function HomePage() {
         />
         <StatCard
           label="Open Commitments"
-          value={openCommitments}
-          sub={`${
-            clients.filter((c) => c.commitments.some((x) => x.status === "overdue")).length
-          } overdue`}
+          value={openCommitmentsCount}
+          sub={`${overdueCount} overdue`}
           accent="#D97706"
           icon={
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -128,8 +168,10 @@ export function HomePage() {
         <div className="flex-[1.3] rounded-[14px] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
           <div className="mb-5 flex items-start justify-between">
             <div>
-              <div className="text-[15px] font-bold tracking-[-0.2px] text-[#0F1B3D]">Today's Brief</div>
-              <div className="mt-0.5 text-[12px] text-[#9CA3AF]">3 items requiring your attention</div>
+              <div className="text-[15px] font-bold tracking-[-0.2px] text-[#0F1B3D]">Today&apos;s Brief</div>
+              <div className="mt-0.5 text-[12px] text-[#9CA3AF]">
+                {apiBriefBody ? "From your daily brief" : "3 items requiring your attention"}
+              </div>
             </div>
             <button
               className="cursor-pointer border-none bg-transparent font-sans text-[12px] font-semibold text-[#2563EB]"
@@ -139,9 +181,15 @@ export function HomePage() {
             </button>
           </div>
           <div className="flex flex-col">
-            <BriefItemRow type="one_action" item={brief.one_action} onClick={handleClientClick} />
-            <BriefItemRow type="radar" item={brief.radar} onClick={handleClientClick} />
-            <BriefItemRow type="flag" item={brief.flag} onClick={handleClientClick} />
+            {apiBriefBody ? (
+              <p className="m-0 whitespace-pre-wrap py-2 text-[13px] leading-relaxed text-[#374151]">{apiBriefBody}</p>
+            ) : (
+              <>
+                <BriefItemRow type="one_action" item={brief.one_action} onClick={handleClientClick} />
+                <BriefItemRow type="radar" item={brief.radar} onClick={handleClientClick} />
+                <BriefItemRow type="flag" item={brief.flag} onClick={handleClientClick} />
+              </>
+            )}
           </div>
         </div>
 

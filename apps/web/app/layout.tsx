@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 
 import { Plus_Jakarta_Sans } from "next/font/google";
 
+import { Providers } from "@/components/Providers";
 import { StoreProvider } from "@/components/StoreProvider";
-import { AppShell } from "@/components/modules/shell/AppShell";
 
 import "./globals.css";
 
@@ -21,9 +21,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={plusJakartaSans.variable}>
       <body className="font-sans antialiased">
-        <StoreProvider>
-          <AppShell>{children}</AppShell>
-        </StoreProvider>
+        <Providers>
+          <StoreProvider>{children}</StoreProvider>
+        </Providers>
       </body>
     </html>
   );

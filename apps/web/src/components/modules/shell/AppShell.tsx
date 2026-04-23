@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut } from "next-auth/react";
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useDispatch } from "react-redux";
 
 import { isDemoMode } from "@/lib/clientConfig";
 import type { components } from "@/lib/api-types";
 import { ADVISOR, CLIENTS } from "@/lib/mockData";
-import { useListCommitmentsQuery, useTodayBriefQuery } from "@/store/api/cadenceApi";
+import { cadenceApi, useListCommitmentsQuery, useLogoutMutation, useTodayBriefQuery } from "@/store/api/cadenceApi";
 
 type CommitmentOut = components["schemas"]["CommitmentOut"];
 
@@ -45,7 +47,19 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const dispatch = useDispatch();
   const demo = isDemoMode();
+  const [logoutNest] = useLogoutMutation();
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await logoutNest().unwrap();
+    } catch {
+      /* still clear client session */
+    }
+    dispatch(cadenceApi.util.resetApiState());
+    await signOut({ callbackUrl: "/login" });
+  }, [dispatch, logoutNest]);
 
   const { data: apiCommitments = [] } = useListCommitmentsQuery({}, { skip: demo });
   const { data: todayBrief } = useTodayBriefQuery(undefined, { skip: demo });
@@ -111,8 +125,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="truncate text-[12px] font-semibold text-white">{advisor.name}</div>
               <div className="truncate text-[11px] text-white/40">{advisor.firm}</div>
             </div>
-            {/* TODO: Implement logout functionality */}
-            <button className="cursor-pointer border-none bg-transparent p-1 text-white/30 hover:text-white/60" title="Sign out">
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="cursor-pointer border-none bg-transparent p-1 text-white/30 hover:text-white/60"
+              title="Sign out"
+            >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             </button>
           </div>

@@ -1,17 +1,15 @@
 /**
- * Remaining mock → API swaps: HomePage, CommitmentsPage, SettingsPage, IntegrationsPage,
- * MorningBriefPage (mockData / ADVISOR). Shell uses listCommitments + todayBrief when
- * NEXT_PUBLIC_DEMO_MODE is off. Inbox/People use demo seeds only in demo mode.
+ * RTK Query targets the Nest BFF (`NEXT_PUBLIC_API_URL`). `api-types.ts` is still generated
+ * from FastAPI’s OpenAPI — see README (Web client types) for drift vs Nest-only fields.
  */
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type { FetchBaseQueryError } from "@reduxjs/toolkit/query";
+import { getSession } from "next-auth/react";
 
 import type { components } from "@/lib/api-types";
 import { apiBase } from "@/lib/clientConfig";
 import { clearSession } from "@/lib/session";
 
-type TokenOut = components["schemas"]["TokenOut"];
-type SignupBody = components["schemas"]["SignupBody"];
 type ThreadListItem = components["schemas"]["ThreadListItem"];
 type ThreadCreate = components["schemas"]["ThreadCreate"];
 type ThreadOut = components["schemas"]["ThreadOut"];
@@ -29,11 +27,22 @@ type ModelOverridesPatch = components["schemas"]["ModelOverridesPatch"];
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: apiBase(),
   credentials: "include",
-  prepareHeaders: (headers) => headers,
+  prepareHeaders: async (headers) => {
+    const session = await getSession();
+    const token = session?.accessToken;
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return headers;
+  },
 });
 
 function isUnauthorized(err: unknown): boolean {
   return typeof err === "object" && err !== null && "status" in err && (err as FetchBaseQueryError).status === 401;
+}
+
+async function signOutClient(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const { signOut } = await import("next-auth/react");
+  await signOut({ callbackUrl: "/login" });
 }
 
 export const cadenceApi = createApi({
@@ -44,28 +53,15 @@ export const cadenceApi = createApi({
     if (result.error && isUnauthorized(result.error)) {
       await clearSession();
       api.dispatch(cadenceApi.util.resetApiState());
+      await signOutClient();
     }
     return result;
   },
   endpoints: (build) => ({
-    login: build.mutation<TokenOut, { email: string; password: string }>({
-      query: ({ email, password }) => {
-        const body = new URLSearchParams();
-        body.set("username", email);
-        body.set("password", password);
-        return {
-          url: "/auth/login",
-          method: "POST",
-          body: body.toString(),
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        };
-      },
-    }),
-    signup: build.mutation<TokenOut, SignupBody>({
-      query: (body) => ({
-        url: "/auth/signup",
+    logout: build.mutation<{ ok?: boolean }, void>({
+      query: () => ({
+        url: "/auth/logout",
         method: "POST",
-        body,
       }),
     }),
     listThreads: build.query<ThreadListItem[], void>({
@@ -148,8 +144,7 @@ export const cadenceApi = createApi({
 });
 
 export const {
-  useLoginMutation,
-  useSignupMutation,
+  useLogoutMutation,
   useListThreadsQuery,
   useCreateThreadMutation,
   useListMessagesQuery,

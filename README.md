@@ -21,6 +21,10 @@ Configure `apps/web` optionally: copy `apps/web/.env.example` to `.env.local` if
 
 The **source of truth** for `users`, `people`, `commitments`, and related domain tables is **`backend/api`** (Prisma + Nest). **`backend/ai`** holds Alembic migrations for AI-adjacent tables LangGraph needs; it does not own the Prisma schema. The browser talks only to Nest; Nest calls FastAI with `INTERNAL_API_SECRET`.
 
+## Web client types (OpenAPI)
+
+`apps/web` default codegen (`npm run codegen` in `apps/web`) reads **`backend/ai/openapi.json`** (FastAPI). The authenticated browser client targets **Nest** (`NEXT_PUBLIC_API_URL`), so generated `api-types.ts` can **drift** from Nest-only paths or field shapes until a Nest OpenAPI artifact exists. When you have `backend/api/openapi.json` (for example from a future Swagger export on Nest), regenerate with `npm run codegen:from-nest-bff` in `apps/web` so types match the BFF.
+
 ## Judge placement (PRD vs latency)
 
 The **agent-as-judge** step runs **inside the LangGraph** run so traces, SSE `final`, and `AgentRun` stay consistent in one invocation. The PRD’s “after delivery” framing is approximated as **after quality / before returning the response**; this trades a bit of latency for simpler orchestration and observability.

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     langsmith_api_key: str = ""
     langsmith_project: str = "cadence"
     langsmith_endpoint: str = ""
+    langsmith_run_name: str = "Cadence"
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/calendar/google/callback"

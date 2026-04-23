@@ -7,7 +7,7 @@ import { TracePanel, type TimelineEntry, type TraceFinalPayload } from "@/compon
 import { apiBase, isDemoMode } from "@/lib/clientConfig";
 import { formatRelativeThreadTime } from "@/lib/formatThreadTime";
 import { DEMO_INBOX_REPLY, INBOX_DEMO_THREADS, type DemoInboxMessage, type DemoInboxThread } from "@/lib/inboxMock";
-import { useEventStream } from "@/lib/useEventStream";
+import { useAuthenticatedSse } from "@/lib/useAuthenticatedSse";
 import {
   useListThreadsQuery,
   useCreateThreadMutation,
@@ -119,7 +119,13 @@ export function InboxPage() {
     [refetchMessages]
   );
 
-  useEventStream(streamUrl, streamHandlers, !!streamUrl && !demo);
+  const onStreamTransportError = useCallback(() => {
+    setStreamUrl(null);
+    const tid = threadIdRef.current;
+    if (tid) void refetchMessages();
+  }, [refetchMessages]);
+
+  useAuthenticatedSse(streamUrl, streamHandlers, !!streamUrl && !demo, onStreamTransportError);
 
   const sending = !demo && !!streamUrl;
 

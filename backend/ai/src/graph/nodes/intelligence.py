@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any
 from uuid import UUID
 
 from langchain_core.messages import SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from db.models import Commitment, Person
+from db.models import Commitment, DailyBrief, Person
 from db.repos.people import relationship_health
 from graph.state import CadenceState
 from prompts.intelligence import (
@@ -18,6 +19,22 @@ from prompts.intelligence import (
     intelligence_system,
 )
 from shared.models_registry import ModelRegistry, parse_model_overrides
+
+_BRIEF_USER = re.compile(
+    r"(?i)\b(morning\s+brief|daily\s+brief|today'?s?\s+brief|relationship\s+brief|generate\s+(the\s+)?brief)\b"
+)
+
+
+def _should_persist_web_brief(state: CadenceState) -> bool:
+    if state.get("channel") != "web":
+        return False
+    plan = state.get("execution_plan") or {}
+    if not isinstance(plan, dict):
+        return False
+    intent = str(plan.get("primaryIntent", "")).lower()
+    if "brief" in intent:
+        return True
+    return bool(_BRIEF_USER.search(state.get("incoming_message") or ""))
 
 
 async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
@@ -100,11 +117,25 @@ async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict
     text = text.strip()
     cost = state.get("cost_usd", 0.0) + 0.0002
     ch = state.get("channel")
-    if ch == "cron_brief" and text and not brief_shape_ok(text):
+    needs_brief_shape = ch == "cron_brief" or (ch == "web" and _should_persist_web_brief(state))
+    if needs_brief_shape and text and not brief_shape_ok(text):
         repair = await llm.ainvoke([system, brief_repair_user_message(invalid_draft=text)])
         text2 = repair.content if isinstance(repair.content, str) else str(repair.content)
         text = text2.strip()
         cost += 0.0002
+    if ch == "web" and _should_persist_web_brief(state) and text:
+        body = text.strip() or "…"
+        corr = (state.get("correlation_id") or "")[:64] or "web"
+        await session.execute(delete(DailyBrief).where(DailyBrief.user_id == uid, DailyBrief.day == today))
+        session.add(
+            DailyBrief(
+                user_id=uid,
+                day=today,
+                body=body,
+                correlation_id=corr,
+            )
+        )
+        await session.flush()
     return {
         "response": text,
         "from_companion_chain": False,

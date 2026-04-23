@@ -25,6 +25,29 @@ def test_memory_routes_to_triage_for_web_channel():
     assert route_after_memory({"channel": "cron_nudge"}) == "nudge"
 
 
+def test_memory_routes_to_intelligence_when_plan_requires():
+    from graph.builder import route_after_memory
+
+    st = {
+        "channel": "web",
+        "execution_plan": {"sequence": ["memory", "intelligence", "companion"], "agentsRequired": []},
+    }
+    assert route_after_memory(st) == "intelligence"
+    st2 = {
+        "channel": "telegram",
+        "execution_plan": {"agentsRequired": ["memory", "intelligence", "companion"], "sequence": ["memory"]},
+    }
+    assert route_after_memory(st2) == "intelligence"
+
+
+def test_route_after_intelligence():
+    from graph.builder import route_after_intelligence
+
+    assert route_after_intelligence({"channel": "cron_brief"}) == "quality"
+    assert route_after_intelligence({"channel": "web"}) == "research_triage"
+    assert route_after_intelligence({"channel": "telegram"}) == "research_triage"
+
+
 def test_route_after_research_triage():
     from graph.builder import route_after_research_triage
 

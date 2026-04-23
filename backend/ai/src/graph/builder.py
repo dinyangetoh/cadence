@@ -17,6 +17,19 @@ from graph.nodes.research_triage import research_triage_node
 from graph.state import CadenceState
 
 
+def _plan_requests_intelligence(state: CadenceState) -> bool:
+    plan = state.get("execution_plan") or {}
+    if not isinstance(plan, dict):
+        return False
+    seq = plan.get("sequence") or []
+    agents = plan.get("agentsRequired") or []
+    if not isinstance(seq, list):
+        seq = []
+    if not isinstance(agents, list):
+        agents = []
+    return "intelligence" in seq or "intelligence" in agents
+
+
 def route_after_memory(
     state: CadenceState,
 ) -> Literal["intelligence", "nudge", "research_triage"]:
@@ -25,6 +38,14 @@ def route_after_memory(
         return "intelligence"
     if ch == "cron_nudge":
         return "nudge"
+    if ch not in ("cron_brief", "cron_nudge") and _plan_requests_intelligence(state):
+        return "intelligence"
+    return "research_triage"
+
+
+def route_after_intelligence(state: CadenceState) -> Literal["quality", "research_triage"]:
+    if state.get("channel") == "cron_brief":
+        return "quality"
     return "research_triage"
 
 
@@ -73,7 +94,14 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     )
     g.add_edge("research", "companion")
     g.add_edge("companion", "quality")
-    g.add_edge("intelligence", "quality")
+    g.add_conditional_edges(
+        "intelligence",
+        route_after_intelligence,
+        {
+            "quality": "quality",
+            "research_triage": "research_triage",
+        },
+    )
     g.add_edge("nudge", "quality")
     g.add_conditional_edges(
         "quality",

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch } from "react-redux";
 
 import { TracePanel, type TimelineEntry, type TraceFinalPayload } from "@/components/modules/inbox/TracePanel";
 import { apiBase, isDemoMode } from "@/lib/clientConfig";
@@ -9,6 +10,7 @@ import { formatRelativeThreadTime } from "@/lib/formatThreadTime";
 import { DEMO_INBOX_REPLY, INBOX_DEMO_THREADS, type DemoInboxMessage, type DemoInboxThread } from "@/lib/inboxMock";
 import { useAuthenticatedSse } from "@/lib/useAuthenticatedSse";
 import {
+  cadenceApi,
   useListThreadsQuery,
   useCreateThreadMutation,
   useListMessagesQuery,
@@ -48,6 +50,7 @@ const SUGGESTIONS = [
 ];
 
 export function InboxPage() {
+  const dispatch = useDispatch();
   const demo = isDemoMode();
   const [demoThreads, setDemoThreads] = useState<DemoInboxThread[]>(() => [...INBOX_DEMO_THREADS]);
   const [demoThreadId, setDemoThreadId] = useState<string | null>("t1");
@@ -114,6 +117,9 @@ export function InboxPage() {
           setStreamingReply((s) => s + d.delta);
         }
       },
+      commitment_created: () => {
+        dispatch(cadenceApi.util.invalidateTags([{ type: "Commitment", id: "LIST" }]));
+      },
       final: (data: unknown) => {
         setStreamingReply("");
         setFinalPayload(data as TraceFinalPayload);
@@ -125,7 +131,7 @@ export function InboxPage() {
         if (tid) void refetchMessages();
       },
     }),
-    [refetchMessages]
+    [dispatch, refetchMessages]
   );
 
   const onStreamTransportError = useCallback(() => {

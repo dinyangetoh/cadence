@@ -86,3 +86,21 @@ variable "jwt_secret" {
   sensitive = true
   default   = "change-me-in-production-use-secrets-manager"
 }
+
+variable "public_web_origin" {
+  type        = string
+  default     = "http://localhost:3000"
+  description = "Browser origin for CORS on the public Nest API (e.g. Vercel app URL)"
+}
+
+variable "ai_task_secret_arns" {
+  type        = map(string)
+  default     = {}
+  description = "Map of container env name to Secrets Manager secret ARN for the FastAPI task. Keys listed here are omitted from plain environment and injected via the task secrets block."
+}
+
+variable "gateway_task_secret_arns" {
+  type        = map(string)
+  default     = {}
+  description = "Map of container env name to Secrets Manager ARN for the Nest gateway task."
+}

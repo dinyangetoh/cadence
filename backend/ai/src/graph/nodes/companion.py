@@ -34,14 +34,33 @@ async def companion_node(state: CadenceState, config: RunnableConfig) -> dict[st
         cite_block = "\nCitations:\n" + "\n".join(
             f"[{i+1}] {c.get('title', '')} — {c.get('url', '')}" for i, c in enumerate(cites)
         )
-    system = SystemMessage(content=companion_system(context_block=ctx, cite_block=cite_block))
+    rev = (state.get("revision_hint") or "").strip()
+    base = companion_system(context_block=ctx, cite_block=cite_block)
+    if rev:
+        base = f"{base}\n\nQuality review asked for this revision: {rev}"
+    system = SystemMessage(content=base)
     msg = state.get("incoming_message") or ""
     history = list(state.get("messages") or [])
+    if rev:
+        invoke_msgs = [
+            system,
+            *history,
+            HumanMessage(content="Revise your previous assistant reply using the quality note above."),
+        ]
+        resp = await llm.ainvoke(invoke_msgs)
+        text = resp.content if isinstance(resp.content, str) else str(resp.content)
+        return {
+            "response": text,
+            "from_companion_chain": True,
+            "messages": [AIMessage(content=text)],
+            "cost_usd": state.get("cost_usd", 0.0) + 0.0002,
+        }
     invoke_msgs = [system, *history, HumanMessage(content=msg)] if history else [system, HumanMessage(content=msg)]
     resp = await llm.ainvoke(invoke_msgs)
     text = resp.content if isinstance(resp.content, str) else str(resp.content)
     return {
         "response": text,
+        "from_companion_chain": True,
         "messages": [user_message(msg), AIMessage(content=text)],
         "cost_usd": state.get("cost_usd", 0.0) + 0.0002,
     }

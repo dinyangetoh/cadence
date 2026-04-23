@@ -30,6 +30,9 @@ class CadenceState(TypedDict, total=False):
     research_summary: str
     messages: Annotated[list[BaseMessage], add_messages]
     response: str | None
+    from_companion_chain: bool | None
+    quality_retry_count: int | None
+    revision_hint: str | None
     quality_score: float | None
     judge_score: float | None
     judge_feedback: str | None

@@ -13,24 +13,31 @@ from graph.nodes.memory import memory_node
 from graph.nodes.nudge import nudge_node
 from graph.nodes.quality import quality_node
 from graph.nodes.research import research_node
+from graph.nodes.research_triage import research_triage_node
 from graph.state import CadenceState
 
 
 def route_after_memory(
     state: CadenceState,
-) -> Literal["intelligence", "nudge", "research", "companion"]:
+) -> Literal["intelligence", "nudge", "research_triage"]:
     ch = state.get("channel", "web")
     if ch == "cron_brief":
         return "intelligence"
     if ch == "cron_nudge":
         return "nudge"
-    # Route is driven by the Concierge's ExecutionPlan, not hardcoded channel logic.
-    # If the plan lists "research" as a required agent, send there; otherwise go straight to companion.
-    plan = state.get("execution_plan") or {}
-    agents_required = list(plan.get("agentsRequired") or [])
-    if "research" in agents_required:
+    return "research_triage"
+
+
+def route_after_research_triage(state: CadenceState) -> Literal["research", "companion"]:
+    if state.get("needs_research"):
         return "research"
     return "companion"
+
+
+def route_after_quality(state: CadenceState) -> Literal["companion", "judge"]:
+    if state.get("revision_hint"):
+        return "companion"
+    return "judge"
 
 
 def build_graph(checkpointer: BaseCheckpointSaver | None = None):
@@ -40,6 +47,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g.add_node("intelligence", intelligence_node)
     g.add_node("nudge", nudge_node)
     g.add_node("research", research_node)
+    g.add_node("research_triage", research_triage_node)
     g.add_node("companion", companion_node)
     g.add_node("quality", quality_node)
     g.add_node("judge", judge_node)
@@ -52,6 +60,13 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
         {
             "intelligence": "intelligence",
             "nudge": "nudge",
+            "research_triage": "research_triage",
+        },
+    )
+    g.add_conditional_edges(
+        "research_triage",
+        route_after_research_triage,
+        {
             "research": "research",
             "companion": "companion",
         },
@@ -60,7 +75,14 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g.add_edge("companion", "quality")
     g.add_edge("intelligence", "quality")
     g.add_edge("nudge", "quality")
-    g.add_edge("quality", "judge")
+    g.add_conditional_edges(
+        "quality",
+        route_after_quality,
+        {
+            "companion": "companion",
+            "judge": "judge",
+        },
+    )
     g.add_edge("judge", END)
 
     return g.compile(checkpointer=checkpointer)

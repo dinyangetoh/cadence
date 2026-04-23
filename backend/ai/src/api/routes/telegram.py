@@ -16,17 +16,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from api.deps import get_valkey
-from db.models import AgentRun, ChatMessage, ChatThread, User, UserSettings
+from db.models import AgentRun, ChatMessage, ChatThread, Commitment, User, UserSettings
 from db.session import get_db, get_session_factory
 from engine.runner import invoke_agent_graph
 from graph.state import CadenceState
+from shared.pending_commit import pending_commit_redis_key
 from shared.settings import get_settings
-from shared.telegram_client import send_message
+from shared.telegram_client import answer_callback_query, download_voice_file, send_message
+from shared.transcription import transcribe_audio_bytes
 
 router = APIRouter(prefix="/telegram", tags=["telegram"])
 log = structlog.get_logger()
 ph = PasswordHasher()
-
 
 class TelegramWebhookAck(BaseModel):
     ok: bool = True
@@ -155,6 +156,16 @@ async def _run_telegram_job(
         session.add(ar)
         await session.flush()
         reply = (out.get("response") or "").strip() or "…"
+        reply_markup = None
+        if await valkey.get_json(pending_commit_redis_key(run_id)):
+            reply_markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "Save commitment", "callback_data": f"pcc:{run_id}"},
+                        {"text": "Dismiss", "callback_data": f"pcn:{run_id}"},
+                    ]
+                ]
+            }
         am = ChatMessage(
             thread_id=thread_id,
             user_id=user_id,
@@ -171,9 +182,57 @@ async def _run_telegram_job(
         await session.commit()
 
         try:
-            await send_message(chat_id=chat_id, text=reply)
+            await send_message(chat_id=chat_id, text=reply, reply_markup=reply_markup)
         except Exception:
             log.exception("telegram_send_failed", run_id=run_id)
+
+
+async def _handle_telegram_callback(
+    *,
+    cb: dict[str, Any],
+    request: Request,
+    db: AsyncSession,
+) -> TelegramWebhookAck:
+    cq_id = str(cb.get("id") or "")
+    from_ = cb.get("from") or {}
+    tg_uid = from_.get("id")
+    data = str(cb.get("data") or "")[:128]
+    valkey = get_valkey(request)
+    if not cq_id or not tg_uid:
+        return TelegramWebhookAck()
+
+    if data.startswith("pcc:"):
+        run_id = data[4:]
+        payload = await valkey.get_json(pending_commit_redis_key(run_id))
+        if not payload:
+            await answer_callback_query(callback_query_id=cq_id, text="Request expired")
+            return TelegramWebhookAck()
+        user = await _get_or_create_telegram_user(db, int(tg_uid))
+        if str(user.id) != str(payload.get("user_id")):
+            await answer_callback_query(callback_query_id=cq_id, text="Not allowed")
+            return TelegramWebhookAck()
+        db.add(
+            Commitment(
+                user_id=user.id,
+                title=str(payload.get("title", "Commitment"))[:512],
+                type="personal",
+                priority="medium",
+                status="open",
+            )
+        )
+        await valkey.delete(pending_commit_redis_key(run_id))
+        await db.commit()
+        await answer_callback_query(callback_query_id=cq_id, text="Commitment saved")
+        return TelegramWebhookAck()
+
+    if data.startswith("pcn:"):
+        run_id = data[4:]
+        await valkey.delete(pending_commit_redis_key(run_id))
+        await answer_callback_query(callback_query_id=cq_id, text="Dismissed")
+        return TelegramWebhookAck()
+
+    await answer_callback_query(callback_query_id=cq_id)
+    return TelegramWebhookAck()
 
 
 @router.post("/webhook", response_model=TelegramWebhookAck)
@@ -184,17 +243,21 @@ async def telegram_webhook(
 ):
     _verify_secret(x_telegram_bot_api_secret_token)
     body: dict[str, Any] = await request.json()
+    valkey = get_valkey(request)
     update_id = body.get("update_id")
+    if update_id is not None:
+        idem_key = f"telegram:idemp:{update_id}"
+        if not await valkey.set_nx(idem_key, "1", ex=300):
+            return TelegramWebhookAck()
+
+    if body.get("callback_query"):
+        return await _handle_telegram_callback(cb=body["callback_query"], request=request, db=db)
+
     if update_id is None:
         return TelegramWebhookAck()
 
-    valkey = get_valkey(request)
-    idem_key = f"telegram:idemp:{update_id}"
-    if not await valkey.set_nx(idem_key, "1", ex=300):
-        return TelegramWebhookAck()
-
     msg = body.get("message") or body.get("edited_message")
-    if not msg or "text" not in msg:
+    if not msg:
         return TelegramWebhookAck()
 
     from_ = msg.get("from") or {}
@@ -204,7 +267,43 @@ async def telegram_webhook(
     if not telegram_user_id or not chat_id:
         return TelegramWebhookAck()
 
-    text = (msg.get("text") or "").strip()
+    text: str | None = None
+    if "text" in msg:
+        text = (msg.get("text") or "").strip()
+    elif "voice" in msg:
+        s = get_settings()
+        if not s.openai_api_key:
+            log.warning("telegram_voice_no_openai")
+            return TelegramWebhookAck()
+        voice = msg.get("voice") or {}
+        file_id = voice.get("file_id")
+        if not file_id:
+            return TelegramWebhookAck()
+        try:
+            audio_bytes, fname = await download_voice_file(file_id=str(file_id))
+            text = (
+                await transcribe_audio_bytes(audio_bytes=audio_bytes, api_key=s.openai_api_key, filename=fname)
+            ).strip()
+        except Exception:
+            log.exception("telegram_voice_transcribe_failed")
+            return TelegramWebhookAck()
+    elif "audio" in msg:
+        s = get_settings()
+        if not s.openai_api_key:
+            return TelegramWebhookAck()
+        audio = msg.get("audio") or {}
+        file_id = audio.get("file_id")
+        if not file_id:
+            return TelegramWebhookAck()
+        try:
+            audio_bytes, fname = await download_voice_file(file_id=str(file_id))
+            text = (
+                await transcribe_audio_bytes(audio_bytes=audio_bytes, api_key=s.openai_api_key, filename=fname)
+            ).strip()
+        except Exception:
+            log.exception("telegram_audio_transcribe_failed")
+            return TelegramWebhookAck()
+
     if not text:
         return TelegramWebhookAck()
 

@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email         String   @unique @db.VarChar(320)
+  password_hash String   @map("password_hash")
+  telegram_id   BigInt?  @unique @map("telegram_id")
+  timezone      String   @default("UTC") @db.VarChar(64)
+  brief_time    DateTime @default(dbgenerated("('07:30:00')::time without time zone")) @db.Time(6) @map("brief_time")
+  created_at    DateTime @default(now()) @db.Timestamptz
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  settings UserSettings?
+  people       Person[]
+  chat_threads ChatThread[]
+
+  @@map("users")
+}
+
+model UserSettings {
+  user_id         String   @id @db.Uuid
+  model_overrides Json     @default("{}") @map("model_overrides")
+  inbox_prefs     Json     @default("{}") @map("inbox_prefs")
+  updated_at      DateTime @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model Person {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id              String    @db.Uuid
+  name                 String    @db.VarChar(255)
+  relationship_type    String    @default("friend") @map("relationship_type") @db.VarChar(64)
+  priority             String    @default("medium") @db.VarChar(32)
+  contact_cadence_days Int       @default(14) @map("contact_cadence_days")
+  last_contact_date    DateTime? @map("last_contact_date") @db.Date
+  aum_usd              Decimal?  @map("aum_usd") @db.Decimal(14, 2)
+  risk_level           String?   @map("risk_level") @db.VarChar(16)
+  life_event_notes     String?   @map("life_event_notes")
+  cultural_context     String?   @map("cultural_context")
+  notes                String?
+  renewal_date         DateTime? @map("renewal_date") @db.Date
+  created_at           DateTime  @default(now()) @db.Timestamptz
+  updated_at           DateTime  @default(now()) @updatedAt @db.Timestamptz
+
+  user          User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  interactions  Interaction[]
+
+  @@map("people")
+}
+
+model Interaction {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String   @db.Uuid
+  person_id   String   @db.Uuid
+  channel     String   @default("telegram") @db.VarChar(32)
+  summary     String
+  sentiment   String?  @db.VarChar(32)
+  occurred_at DateTime @default(now()) @db.Timestamptz
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  person Person @relation(fields: [person_id], references: [id], onDelete: Cascade)
+
+  @@map("interactions")
+}
+
+model Commitment {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String    @db.Uuid
+  title              String    @db.VarChar(512)
+  type               String    @default("personal") @db.VarChar(64)
+  priority           String    @default("medium") @db.VarChar(32)
+  due_date           DateTime? @db.Date
+  related_person_ids Unsupported("uuid[]")? @map("related_person_ids")
+  status             String    @default("open") @db.VarChar(32)
+  notes              String?
+
+  @@map("commitments")
+}
+
+model CalendarConnection {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                 String    @db.Uuid
+  provider                String    @default("google") @db.VarChar(32)
+  refresh_token_encrypted String?   @map("refresh_token_encrypted")
+  scope                   String?
+  expires_at              DateTime? @db.Timestamptz
+
+  @@map("calendar_connections")
+}
+
+model ChatThread {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String    @db.Uuid
+  channel         String    @default("web") @db.VarChar(32)
+  title           String?   @db.VarChar(255)
+  last_message_at DateTime? @map("last_message_at") @db.Timestamptz
+  created_at      DateTime  @default(now()) @db.Timestamptz
+
+  user     User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  thread_id    String   @db.Uuid
+  user_id      String   @db.Uuid
+  role         String   @db.VarChar(16)
+  content      String
+  agent_run_id String?  @map("agent_run_id") @db.Uuid
+  channel      String   @default("web") @db.VarChar(32)
+  created_at   DateTime @default(now()) @db.Timestamptz
+
+  thread ChatThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+
+model TelegramLink {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  token      String   @unique @db.VarChar(64)
+  expires_at DateTime @db.Timestamptz
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  @@map("telegram_links")
+}
+
+model DailyBrief {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String   @db.Uuid
+  day            DateTime @db.Date
+  body           String
+  correlation_id String   @map("correlation_id") @db.VarChar(64)
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  @@unique([user_id, day], map: "uq_daily_brief_user_day")
+  @@map("daily_briefs")
+}

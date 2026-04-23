@@ -87,8 +87,12 @@ class Person(SQLModel, table=True):
     priority: str = Field(default="medium", sa_column=Column(String(32), server_default="medium"))
     contact_cadence_days: int = Field(default=14, sa_column=Column(Integer, server_default="14"))
     last_contact_date: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
+    aum_usd: Decimal | None = Field(default=None, sa_column=Column(Numeric(14, 2), nullable=True))
+    risk_level: str | None = Field(default=None, sa_column=Column(String(16), nullable=True))
+    life_event_notes: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     cultural_context: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     notes: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    renewal_date: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
     created_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     )

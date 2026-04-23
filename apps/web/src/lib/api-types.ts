@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health */
+        get: operations["health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/signup": {
         parameters: {
             query?: never;
@@ -66,6 +83,23 @@ export interface paths {
         put?: never;
         /** Logout */
         post: operations["logout_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/commitments/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Pending Commitment */
+        post: operations["confirm_pending_commitment_chat_commitments_confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -351,6 +385,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transcribe Voice */
+        post: operations["transcribe_voice_transcribe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dev/agent/invoke": {
         parameters: {
             query?: never;
@@ -362,23 +413,6 @@ export interface paths {
         put?: never;
         /** Dev Agent Invoke */
         post: operations["dev_agent_invoke_dev_agent_invoke_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health_health_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -412,6 +446,14 @@ export interface components {
              * Format: password
              */
             client_secret?: string | null;
+        };
+        /** Body_transcribe_voice_transcribe_post */
+        Body_transcribe_voice_transcribe_post: {
+            /**
+             * File
+             * @description Audio file (e.g. ogg, mp3, wav)
+             */
+            file: string;
         };
         /** BriefRecentItem */
         BriefRecentItem: {
@@ -612,6 +654,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** PendingCommitConfirm */
+        PendingCommitConfirm: {
+            /** Token */
+            token: string;
+            /** Accept */
+            accept: boolean;
+        };
         /** PersonCreate */
         PersonCreate: {
             /** Name */
@@ -633,10 +682,18 @@ export interface components {
             contact_cadence_days: number;
             /** Last Contact Date */
             last_contact_date?: string | null;
+            /** Aum Usd */
+            aum_usd?: number | string | null;
+            /** Risk Level */
+            risk_level?: ("green" | "amber" | "red") | null;
+            /** Life Event Notes */
+            life_event_notes?: string | null;
             /** Cultural Context */
             cultural_context?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Renewal Date */
+            renewal_date?: string | null;
         };
         /** PersonOut */
         PersonOut: {
@@ -655,10 +712,18 @@ export interface components {
             contact_cadence_days: number;
             /** Last Contact Date */
             last_contact_date: string | null;
+            /** Aum Usd */
+            aum_usd: string | null;
+            /** Risk Level */
+            risk_level: string | null;
+            /** Life Event Notes */
+            life_event_notes: string | null;
             /** Cultural Context */
             cultural_context: string | null;
             /** Notes */
             notes: string | null;
+            /** Renewal Date */
+            renewal_date: string | null;
             /** Health */
             health: string;
         };
@@ -674,10 +739,18 @@ export interface components {
             contact_cadence_days?: number | null;
             /** Last Contact Date */
             last_contact_date?: string | null;
+            /** Aum Usd */
+            aum_usd?: number | string | null;
+            /** Risk Level */
+            risk_level?: string | null;
+            /** Life Event Notes */
+            life_event_notes?: string | null;
             /** Cultural Context */
             cultural_context?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Renewal Date */
+            renewal_date?: string | null;
         };
         /** RefreshBody */
         RefreshBody: {
@@ -741,6 +814,11 @@ export interface components {
              */
             token_type: string;
         };
+        /** TranscribeOut */
+        TranscribeOut: {
+            /** Transcript */
+            transcript: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -763,6 +841,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    health_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     signup_auth_signup_post: {
         parameters: {
             query?: never;
@@ -878,6 +976,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    confirm_pending_commitment_chat_commitments_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingCommitConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1554,6 +1683,39 @@ export interface operations {
             };
         };
     };
+    transcribe_voice_transcribe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_transcribe_voice_transcribe_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscribeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dev_agent_invoke_dev_agent_invoke_post: {
         parameters: {
             query?: never;
@@ -1583,26 +1745,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    health_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };

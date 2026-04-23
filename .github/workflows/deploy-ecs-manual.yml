@@ -1,0 +1,27 @@
+# Cadence_System_Design_v1.md §14 — optional manual deploy when OIDC role and cluster exist.
+# Configure repository secrets: AWS_ROLE_ARN, AWS_REGION, ECS_CLUSTER, ECS_SERVICE_AI (and CORE if split).
+name: Deploy ECS (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Force new ECS deployment (AI)
+        env:
+          CLUSTER: ${{ secrets.ECS_CLUSTER }}
+          SERVICE: ${{ secrets.ECS_SERVICE_AI }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"

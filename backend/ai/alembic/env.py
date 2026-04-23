@@ -6,13 +6,35 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-import db.models  # noqa: F401
+import db.models  # noqa: F401 — register SQLModel tables
 from shared.settings import get_settings
 from sqlmodel import SQLModel
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
+
+# Prisma (Nest) owns these tables; autogenerate must not emit drops for them.
+PRISMA_OWNED_TABLES = frozenset(
+    {
+        "users",
+        "user_settings",
+        "people",
+        "interactions",
+        "commitments",
+        "calendar_connections",
+        "telegram_links",
+        "chat_threads",
+        "chat_messages",
+    }
+)
+
+
+def include_object(object, name, type_, reflected, compare_to):
+    if type_ == "table" and name in PRISMA_OWNED_TABLES:
+        return False
+    return True
+
 
 target_metadata = SQLModel.metadata
 
@@ -28,6 +50,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -35,7 +58,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
 
     with context.begin_transaction():
         context.run_migrations()

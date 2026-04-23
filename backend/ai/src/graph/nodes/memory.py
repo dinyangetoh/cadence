@@ -177,10 +177,21 @@ async def memory_node(state: CadenceState, config: RunnableConfig) -> dict[str, 
     refs = []
     for p in people:
         h = relationship_health(p)
+        aum = getattr(p, "aum_usd", None)
+        risk = getattr(p, "risk_level", None)
+        life = getattr(p, "life_event_notes", None)
+        extra = []
+        if aum is not None:
+            extra.append(f"AUM ~${float(aum):,.0f}")
+        if risk:
+            extra.append(f"book risk: {risk}")
+        suffix = f" ({', '.join(extra)})" if extra else ""
         lines.append(
-            f"- {p.name} ({p.relationship_type}, priority {p.priority}, contact health: {h}), "
+            f"- {p.name} ({p.relationship_type}, priority {p.priority}, contact health: {h}){suffix}, "
             f"cadence {p.contact_cadence_days}d, last contact: {p.last_contact_date or 'unknown'}"
         )
+        if life:
+            lines.append(f"  life events / context: {str(life)[:280]}")
         if p.cultural_context:
             lines.append(f"  cultural context: {p.cultural_context[:200]}")
         if p.notes:

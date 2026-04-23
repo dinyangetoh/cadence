@@ -41,7 +41,7 @@ async def nudge_node(state: CadenceState, config: RunnableConfig) -> dict[str, A
         )
     )
     if existing.scalar_one_or_none():
-        return {"response": None, "cost_usd": cost_base}
+        return {"response": None, "from_companion_chain": False, "cost_usd": cost_base}
 
     people_r = await session.execute(select(Person).where(Person.user_id == uid).limit(20))
     people = list(people_r.scalars().all())
@@ -67,12 +67,12 @@ async def nudge_node(state: CadenceState, config: RunnableConfig) -> dict[str, A
         should = bool(gaps)
     cost = cost_base + 0.00015
     if not should:
-        return {"response": None, "cost_usd": cost}
+        return {"response": None, "from_companion_chain": False, "cost_usd": cost}
 
     if vk:
         c = await vk.incr_expire(f"nudge_sent:{uid}:{day_key}", 86400)
         if c > MAX_NUDGES_SENT_PER_DAY:
-            return {"response": None, "cost_usd": cost}
+            return {"response": None, "from_companion_chain": False, "cost_usd": cost}
 
     people_ctx = "\n".join(
         f"- {p.name} ({p.relationship_type}): "
@@ -104,9 +104,10 @@ async def nudge_node(state: CadenceState, config: RunnableConfig) -> dict[str, A
             )
             await session.flush()
     except IntegrityError:
-        return {"response": None, "cost_usd": cost}
+        return {"response": None, "from_companion_chain": False, "cost_usd": cost}
 
     return {
         "response": msg,
+        "from_companion_chain": False,
         "cost_usd": cost + 0.00005,
     }

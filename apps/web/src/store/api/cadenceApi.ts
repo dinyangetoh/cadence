@@ -90,6 +90,14 @@ export const cadenceApi = createApi({
         { type: "Thread", id: "LIST" },
       ],
     }),
+    confirmPendingCommit: build.mutation<void, { token: string; accept: boolean }>({
+      query: (body) => ({
+        url: "/chat/commitments/confirm",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [{ type: "Commitment", id: "LIST" }],
+    }),
     listPeople: build.query<PersonOut[], void>({
       query: () => "/people",
       providesTags: [{ type: "Person" as const, id: "LIST" }],
@@ -141,6 +149,7 @@ export const {
   useCreateThreadMutation,
   useListMessagesQuery,
   usePostMessageMutation,
+  useConfirmPendingCommitMutation,
   useListPeopleQuery,
   useListCommitmentsQuery,
   useCreateCommitmentMutation,

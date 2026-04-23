@@ -103,6 +103,25 @@ resource "aws_iam_role_policy_attachment" "execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+locals {
+  ecs_secret_arns = distinct(concat(values(var.ai_task_secret_arns), values(var.gateway_task_secret_arns)))
+}
+
+data "aws_iam_policy_document" "execution_secrets" {
+  count = length(local.ecs_secret_arns) > 0 ? 1 : 0
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = local.ecs_secret_arns
+  }
+}
+
+resource "aws_iam_role_policy" "execution_secrets" {
+  count  = length(local.ecs_secret_arns) > 0 ? 1 : 0
+  name   = "${var.prefix}-ecs-exec-secrets"
+  role   = aws_iam_role.execution.id
+  policy = data.aws_iam_policy_document.execution_secrets[0].json
+}
+
 resource "aws_iam_role" "task" {
   name               = "${var.prefix}-ecs-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
@@ -130,57 +149,75 @@ resource "aws_iam_role_policy" "task_sqs" {
 locals {
   ai_origin = "http://${aws_lb.internal.dns_name}"
 
-  gateway_container = {
-    name      = "gateway"
-    image     = var.gateway_image_uri
-    essential = true
-    portMappings = [{
-      containerPort = 3000
-      protocol      = "tcp"
-    }]
-    environment = [
-      { name = "BACKEND_ORIGIN", value = local.ai_origin },
-      { name = "INTERNAL_API_SECRET", value = var.internal_api_secret },
-      { name = "PORT", value = "3000" },
-      { name = "NODE_ENV", value = "production" },
-    ]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        "awslogs-group"         = var.log_group_gateway
-        "awslogs-region"        = var.aws_region
-        "awslogs-stream-prefix" = "gateway"
-      }
-    }
-  }
+  gateway_env_raw = [
+    { name = "BACKEND_ORIGIN", value = local.ai_origin },
+    { name = "INTERNAL_API_SECRET", value = var.internal_api_secret },
+    { name = "PORT", value = "3000" },
+    { name = "NODE_ENV", value = "production" },
+    { name = "DATABASE_URL", value = replace(var.database_url, "postgresql+asyncpg://", "postgresql://") },
+    { name = "JWT_SECRET", value = var.jwt_secret },
+    { name = "VALKEY_URL", value = var.valkey_url },
+    { name = "CORS_ORIGINS", value = var.public_web_origin },
+  ]
+  gateway_env     = [for e in local.gateway_env_raw : e if !contains(keys(var.gateway_task_secret_arns), e.name)]
+  gateway_secrets = [for name, arn in var.gateway_task_secret_arns : { name = name, valueFrom = arn }]
 
-  ai_container = {
-    name      = "backend-ai"
-    image     = var.image_uri
-    essential = true
-    portMappings = [{
-      containerPort = 8000
-      protocol      = "tcp"
-    }]
-    environment = [
-      { name = "DATABASE_URL", value = var.database_url },
-      { name = "VALKEY_URL", value = var.valkey_url },
-      { name = "SQS_BRIEF_SCAN_URL", value = var.sqs_brief_scan_url },
-      { name = "SQS_NUDGE_SCAN_URL", value = var.sqs_nudge_scan_url },
-      { name = "SQS_INTERACTION_INGEST_URL", value = var.sqs_interaction_ingest_url },
-      { name = "JWT_SECRET", value = var.jwt_secret },
-      { name = "INTERNAL_API_SECRET", value = var.internal_api_secret },
-      { name = "ENV", value = "production" },
-    ]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        "awslogs-group"         = var.log_group_web
-        "awslogs-region"        = var.aws_region
-        "awslogs-stream-prefix" = "ai"
+  gateway_container = merge(
+    {
+      name      = "gateway"
+      image     = var.gateway_image_uri
+      essential = true
+      portMappings = [{
+        containerPort = 3000
+        protocol      = "tcp"
+      }]
+      environment = local.gateway_env
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = var.log_group_gateway
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "gateway"
+        }
       }
-    }
-  }
+    },
+    length(local.gateway_secrets) > 0 ? { secrets = local.gateway_secrets } : {}
+  )
+
+  ai_env_raw = [
+    { name = "DATABASE_URL", value = var.database_url },
+    { name = "VALKEY_URL", value = var.valkey_url },
+    { name = "SQS_BRIEF_SCAN_URL", value = var.sqs_brief_scan_url },
+    { name = "SQS_NUDGE_SCAN_URL", value = var.sqs_nudge_scan_url },
+    { name = "SQS_INTERACTION_INGEST_URL", value = var.sqs_interaction_ingest_url },
+    { name = "JWT_SECRET", value = var.jwt_secret },
+    { name = "INTERNAL_API_SECRET", value = var.internal_api_secret },
+    { name = "ENV", value = "production" },
+  ]
+  ai_env     = [for e in local.ai_env_raw : e if !contains(keys(var.ai_task_secret_arns), e.name)]
+  ai_secrets = [for name, arn in var.ai_task_secret_arns : { name = name, valueFrom = arn }]
+
+  ai_container = merge(
+    {
+      name      = "backend-ai"
+      image     = var.image_uri
+      essential = true
+      portMappings = [{
+        containerPort = 8000
+        protocol      = "tcp"
+      }]
+      environment = local.ai_env
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = var.log_group_web
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "ai"
+        }
+      }
+    },
+    length(local.ai_secrets) > 0 ? { secrets = local.ai_secrets } : {}
+  )
 }
 
 resource "aws_ecs_task_definition" "gateway" {

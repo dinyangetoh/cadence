@@ -11,6 +11,7 @@ import {
   useCreateThreadMutation,
   useListMessagesQuery,
   usePostMessageMutation,
+  useConfirmPendingCommitMutation,
 } from "@/store/api/cadenceApi";
 
 export function InboxPage() {
@@ -48,6 +49,7 @@ export function InboxPage() {
     skip: !authed || !threadId,
   });
   const [postMessage] = usePostMessageMutation();
+  const [confirmPendingCommit] = useConfirmPendingCommitMutation();
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -195,6 +197,45 @@ export function InboxPage() {
             </div>
 
             <TracePanel timeline={timeline} finalPayload={finalPayload} />
+
+            {finalPayload?.pending_commit ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-surface px-3.5 py-2.5 text-[0.88rem]">
+                <span className="text-cadence-text">
+                  Save commitment: <strong>{finalPayload.pending_commit.title}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="rounded-[var(--radius-cadence)] border border-cadence-accent bg-cadence-accent px-3 py-1 text-xs font-semibold text-white"
+                  onClick={() => {
+                    const pc = finalPayload.pending_commit;
+                    if (!pc) return;
+                    void confirmPendingCommit({ token: pc.token, accept: true })
+                      .unwrap()
+                      .then(() => {
+                        setFinalPayload((fp) => (fp ? { ...fp, pending_commit: undefined } : null));
+                        void refetchMessages();
+                      });
+                  }}
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  className="rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-bg px-3 py-1 text-xs font-medium text-cadence-text"
+                  onClick={() => {
+                    const pc = finalPayload.pending_commit;
+                    if (!pc) return;
+                    void confirmPendingCommit({ token: pc.token, accept: false })
+                      .unwrap()
+                      .then(() => {
+                        setFinalPayload((fp) => (fp ? { ...fp, pending_commit: undefined } : null));
+                      });
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
 
             <div className="mt-3 flex items-center gap-2">
               <input

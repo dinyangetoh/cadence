@@ -166,6 +166,45 @@
         }
       }
     },
+    "/chat/commitments/confirm": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Confirm Pending Commitment",
+        "operationId": "confirm_pending_commitment_chat_commitments_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingCommitConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/chat/threads": {
       "get": {
         "tags": [
@@ -1170,6 +1209,52 @@
         }
       }
     },
+    "/transcribe": {
+      "post": {
+        "tags": [
+          "transcribe"
+        ],
+        "summary": "Transcribe Voice",
+        "operationId": "transcribe_voice_transcribe_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_transcribe_voice_transcribe_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscribeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/dev/agent/invoke": {
       "post": {
         "tags": [
@@ -1275,6 +1360,21 @@
           "password"
         ],
         "title": "Body_token_auth_token_post"
+      },
+      "Body_transcribe_voice_transcribe_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Audio file (e.g. ogg, mp3, wav)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_transcribe_voice_transcribe_post"
       },
       "BriefRecentItem": {
         "properties": {
@@ -1793,6 +1893,24 @@
         ],
         "title": "ModelOverridesPatch"
       },
+      "PendingCommitConfirm": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "accept": {
+            "type": "boolean",
+            "title": "Accept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "accept"
+        ],
+        "title": "PendingCommitConfirm"
+      },
       "PersonCreate": {
         "properties": {
           "name": {
@@ -1826,6 +1944,48 @@
             ],
             "title": "Last Contact Date"
           },
+          "aum_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aum Usd"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "green",
+                  "amber",
+                  "red"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Level"
+          },
+          "life_event_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Event Notes"
+          },
           "cultural_context": {
             "anyOf": [
               {
@@ -1847,6 +2007,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "renewal_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewal Date"
           }
         },
         "type": "object",
@@ -1890,6 +2062,40 @@
             ],
             "title": "Last Contact Date"
           },
+          "aum_usd": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aum Usd"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Level"
+          },
+          "life_event_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Event Notes"
+          },
           "cultural_context": {
             "anyOf": [
               {
@@ -1912,6 +2118,18 @@
             ],
             "title": "Notes"
           },
+          "renewal_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewal Date"
+          },
           "health": {
             "type": "string",
             "title": "Health"
@@ -1925,8 +2143,12 @@
           "priority",
           "contact_cadence_days",
           "last_contact_date",
+          "aum_usd",
+          "risk_level",
+          "life_event_notes",
           "cultural_context",
           "notes",
+          "renewal_date",
           "health"
         ],
         "title": "PersonOut"
@@ -1989,6 +2211,43 @@
             ],
             "title": "Last Contact Date"
           },
+          "aum_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aum Usd"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Level"
+          },
+          "life_event_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Event Notes"
+          },
           "cultural_context": {
             "anyOf": [
               {
@@ -2010,6 +2269,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "renewal_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewal Date"
           }
         },
         "type": "object",
@@ -2164,6 +2435,19 @@
           "refresh_token"
         ],
         "title": "TokenOut"
+      },
+      "TranscribeOut": {
+        "properties": {
+          "transcript": {
+            "type": "string",
+            "title": "Transcript"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcript"
+        ],
+        "title": "TranscribeOut"
       },
       "ValidationError": {
         "properties": {

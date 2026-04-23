@@ -5,6 +5,7 @@ export type TraceFinalPayload = {
   cost_usd?: number;
   quality_score?: number;
   langsmith_run_url?: string | null;
+  pending_commit?: { title: string; token: string } | null;
   execution_plan?: {
     primaryIntent?: string;
     reasoning?: string;

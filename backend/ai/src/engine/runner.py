@@ -17,6 +17,7 @@ from db.models import UserSettings
 from engine.sse import close_run, emit
 from graph.state import CadenceState
 from shared.models_registry import ModelRegistry, parse_model_overrides
+from shared.pending_commit import pending_commit_redis_key, strip_pending_commit
 from shared.settings import get_settings
 from shared.valkey import ValkeyClient
 
@@ -99,8 +100,11 @@ async def invoke_agent_graph(
         await close_run(run_id)
         raise
 
+    if not isinstance(out, dict):
+        out = {}
+
     # Use actual token cost when available; fall back to node-accumulated estimate.
-    cost_usd = actual_cost if actual_cost > 0 else (out.get("cost_usd", 0) if isinstance(out, dict) else 0)
+    cost_usd = actual_cost if actual_cost > 0 else float(out.get("cost_usd", 0) or 0)
 
     # Fetch LangSmith trace URL if tracing is enabled.
     ls_url: str | None = None
@@ -108,11 +112,30 @@ async def invoke_agent_graph(
         ls_url = await _fetch_langsmith_url(trace_run_id, s.langsmith_api_key)
 
     plan = out.get("execution_plan") if isinstance(out, dict) else None
+    resp_raw = ((out.get("response") if isinstance(out, dict) else None) or "").strip()
+    resp_display, pend_title = strip_pending_commit(resp_raw)
+    pending_commit_payload = None
+    if pend_title:
+        await valkey.set_json(
+            pending_commit_redis_key(run_id),
+            {
+                "user_id": str(user_id),
+                "title": pend_title[:512],
+                "thread_id": state.get("chat_thread_id"),
+            },
+            ex=3600,
+        )
+        if state.get("channel") == "web":
+            pending_commit_payload = {"title": pend_title, "token": run_id}
+    if isinstance(out, dict):
+        out = dict(out)
+        out["response"] = resp_display
+
     await emit(
         run_id,
         "final",
         {
-            "response": out.get("response") if isinstance(out, dict) else None,
+            "response": resp_display or None,
             "run_id": run_id,
             "langsmith_run_url": ls_url,
             "cost_usd": cost_usd,
@@ -122,6 +145,7 @@ async def invoke_agent_graph(
             "judge_flags": out.get("judge_flags") if isinstance(out, dict) else None,
             "judge_payload": out.get("judge_payload") if isinstance(out, dict) else None,
             "execution_plan": plan,
+            "pending_commit": pending_commit_payload,
         },
     )
     await emit(run_id, "done", {})

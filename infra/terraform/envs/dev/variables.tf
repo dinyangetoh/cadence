@@ -55,3 +55,9 @@ variable "web_bucket_suffix" {
   description = "Globally unique S3 suffix for static site bucket"
   default     = ""
 }
+
+variable "web_cors_origin" {
+  type        = string
+  description = "Origin allowed by Nest public API CORS (match deployed web app)"
+  default     = "http://localhost:3000"
+}

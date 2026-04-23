@@ -27,11 +27,11 @@ class Settings(BaseSettings):
     langsmith_project: str = "cadence"
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
-    google_oauth_redirect_uri: str = "http://localhost:8000/calendar/google/callback"
+    google_oauth_redirect_uri: str = "http://localhost:3001/calendar/google/callback"
     calendar_oauth_success_redirect: str = "http://localhost:3000/commitments?calendar=connected"
     calendar_fernet_key: str = ""
 
-    cors_origins: str = "http://localhost:3000"
+    cors_origins: str = "http://localhost:3001,http://127.0.0.1:3001"
 
     internal_api_secret: str = ""
 

@@ -12,7 +12,11 @@ from sqlalchemy import select
 from db.models import Commitment, Person
 from db.repos.people import relationship_health
 from graph.state import CadenceState
-from prompts.intelligence import intelligence_system
+from prompts.intelligence import (
+    brief_repair_user_message,
+    brief_shape_ok,
+    intelligence_system,
+)
 from shared.models_registry import ModelRegistry, parse_model_overrides
 
 
@@ -39,15 +43,19 @@ async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict
     unknown_contact: list[str] = []
     for p in people:
         h = relationship_health(p, today)
-        label = f"{p.name} ({p.relationship_type}, health={h}, cadence {p.contact_cadence_days}d)"
+        aum = getattr(p, "aum_usd", None)
+        risk = getattr(p, "risk_level", None)
+        aum_bit = f", AUM ${float(aum):,.0f}" if aum is not None else ""
+        risk_bit = f", book_risk={risk}" if risk else ""
+        label = f"{p.name} ({p.relationship_type}, health={h}, cadence {p.contact_cadence_days}d{aum_bit}{risk_bit})"
         if p.last_contact_date is None:
             unknown_contact.append(f"{label} — last contact unknown")
         elif h == "overdue":
             delta = (today - p.last_contact_date).days
-            overdue.append(f"{p.name} ({delta}d since last touch, cadence {p.contact_cadence_days}d)")
+            overdue.append(f"{p.name} ({delta}d since last touch, cadence {p.contact_cadence_days}d{aum_bit})")
         elif h == "due":
             delta = (today - p.last_contact_date).days
-            due_soon.append(f"{p.name} ({delta}d since last touch)")
+            due_soon.append(f"{p.name} ({delta}d since last touch{aum_bit})")
 
     com_r = await session.execute(
         select(Commitment)
@@ -89,7 +97,16 @@ async def intelligence_node(state: CadenceState, config: RunnableConfig) -> dict
     )
     out = await llm.ainvoke([system, "Generate today's brief from this snapshot."])
     text = out.content if isinstance(out.content, str) else str(out.content)
+    text = text.strip()
+    cost = state.get("cost_usd", 0.0) + 0.0002
+    ch = state.get("channel")
+    if ch == "cron_brief" and text and not brief_shape_ok(text):
+        repair = await llm.ainvoke([system, brief_repair_user_message(invalid_draft=text)])
+        text2 = repair.content if isinstance(repair.content, str) else str(repair.content)
+        text = text2.strip()
+        cost += 0.0002
     return {
-        "response": text.strip(),
-        "cost_usd": state.get("cost_usd", 0.0) + 0.0002,
+        "response": text,
+        "from_companion_chain": False,
+        "cost_usd": cost,
     }

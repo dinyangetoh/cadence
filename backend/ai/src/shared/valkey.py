@@ -36,6 +36,12 @@ class ValkeyClient:
         await self.connect()
         return await self._client.get(key)
 
+    async def get_json(self, key: str) -> Any | None:
+        raw = await self.get(key)
+        if not raw:
+            return None
+        return json.loads(raw)
+
     async def set_json(self, key: str, obj: Any, ex: int) -> None:
         await self.connect()
         await self._client.set(name=key, value=json.dumps(obj), ex=ex)

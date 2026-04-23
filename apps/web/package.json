@@ -6,7 +6,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "codegen": "openapi-typescript ../backend/ai/openapi.json -o src/lib/api-types.ts",
+    "codegen": "openapi-typescript ../../backend/ai/openapi.json -o src/lib/api-types.ts",
     "test": "echo \"no web tests yet\""
   },
   "dependencies": {

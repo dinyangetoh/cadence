@@ -1,4 +1,4 @@
-.PHONY: bootstrap up migrate seed dev worker test evals down docker-build docker-build-lambda docker-build-gateway
+.PHONY: bootstrap up migrate seed dev dev-api dev-backend dev-web worker test evals down docker-build docker-build-lambda docker-build-gateway
 
 bootstrap:
 	cd backend/ai && uv sync --extra dev
@@ -16,7 +16,10 @@ seed:
 
 dev:
 	docker compose -f docker-compose.dev.yml up -d
-	@echo "Run in two terminals: make dev-backend   and   make dev-web"
+	@echo "Run: make dev-api  (Nest public API),  make dev-backend  (FastAPI AI),  make dev-web"
+
+dev-api:
+	cd backend/api && npm run start:dev
 
 dev-backend:
 	cd backend/ai && uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000

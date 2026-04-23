@@ -11,6 +11,13 @@ function healthBadgeClass(h: string) {
   return "bg-gray-100 text-gray-600";
 }
 
+function bookRiskBadgeClass(risk: string | null | undefined) {
+  if (risk === "red") return "bg-rose-100 text-rose-900 border border-rose-200";
+  if (risk === "amber") return "bg-amber-100 text-amber-900 border border-amber-200";
+  if (risk === "green") return "bg-emerald-100 text-emerald-900 border border-emerald-200";
+  return "";
+}
+
 export function PeoplePage() {
   const {
     data: people = [],
@@ -63,10 +70,18 @@ export function PeoplePage() {
             <div className="flex flex-wrap items-center gap-2">
               <strong>{p.name}</strong>
               <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${healthBadgeClass(p.health)}`}>
-                {p.health}
+                contact: {p.health}
               </span>
+              {p.risk_level ? (
+                <span
+                  className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${bookRiskBadgeClass(p.risk_level)}`}
+                >
+                  book: {p.risk_level}
+                </span>
+              ) : null}
               <span className="text-sm text-slate-600">
                 {p.relationship_type} · priority {p.priority} · every {p.contact_cadence_days}d
+                {p.aum_usd != null ? ` · AUM $${Number(p.aum_usd).toLocaleString()}` : ""}
               </span>
             </div>
             {p.last_contact_date ? (
@@ -74,6 +89,18 @@ export function PeoplePage() {
             ) : (
               <div className="mt-1.5 text-sm text-slate-500">Last contact: unknown</div>
             )}
+            {p.renewal_date ? (
+              <div className="mt-1.5 text-sm text-slate-700">
+                <span className="font-medium">Renewal / review: </span>
+                {p.renewal_date}
+              </div>
+            ) : null}
+            {p.life_event_notes ? (
+              <div className="mt-1.5 text-sm text-slate-700">
+                <span className="font-medium">Life context: </span>
+                {p.life_event_notes}
+              </div>
+            ) : null}
             {p.notes ? <div className="mt-1.5 whitespace-pre-wrap text-sm">{p.notes}</div> : null}
           </li>
         ))}

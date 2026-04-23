@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from shared.research_qdrant import (
     search_similar,
     upsert_chunk,
 )
+from engine.sse import emit
 from shared.settings import get_settings
 from shared.web_search import search_web
 
@@ -40,6 +42,18 @@ def _research_query(state: CadenceState) -> str:
 
 async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
     conf = config["configurable"]
+    sse_run_id = (conf.get("sse_run_id") or "").strip()
+    if sse_run_id:
+        await emit(
+            sse_run_id,
+            "run_step",
+            {
+                "node": "research",
+                "label": "Searching the web…",
+                "phase": "started",
+                "at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            },
+        )
     registry: ModelRegistry = conf["registry"]
     overrides = parse_model_overrides(conf.get("model_overrides"))
     resolved = registry.get("research", user_id=UUID(state["user_id"]), overrides=overrides)

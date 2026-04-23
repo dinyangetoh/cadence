@@ -63,6 +63,7 @@ export function InboxPage() {
   const [draft, setDraft] = useState("");
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [streamingReply, setStreamingReply] = useState("");
+  const [runStepLabel, setRunStepLabel] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [finalPayload, setFinalPayload] = useState<TraceFinalPayload | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -106,9 +107,18 @@ export function InboxPage() {
   const streamHandlers = useMemo(
     () => ({
       node_end: (data: unknown) => {
-        const d = data as { node?: string; at?: string };
+        const d = data as { node?: string; at?: string; label?: string };
         if (d?.node) {
           setTimeline((t) => [...t, { node: d.node as string, at: d.at ?? "" }]);
+        }
+        if (typeof d?.label === "string" && d.label.trim()) {
+          setRunStepLabel(d.label.trim());
+        }
+      },
+      run_step: (data: unknown) => {
+        const d = data as { label?: string; phase?: string };
+        if (typeof d?.label === "string" && d.label.trim()) {
+          setRunStepLabel(d.label.trim());
         }
       },
       assistant_delta: (data: unknown) => {
@@ -122,10 +132,12 @@ export function InboxPage() {
       },
       final: (data: unknown) => {
         setStreamingReply("");
+        setRunStepLabel(null);
         setFinalPayload(data as TraceFinalPayload);
       },
       done: () => {
         setStreamingReply("");
+        setRunStepLabel(null);
         setStreamUrl(null);
         const tid = threadIdRef.current;
         if (tid) void refetchMessages();
@@ -136,6 +148,7 @@ export function InboxPage() {
 
   const onStreamTransportError = useCallback(() => {
     setStreamingReply("");
+    setRunStepLabel(null);
     setStreamUrl(null);
     const tid = threadIdRef.current;
     if (tid) void refetchMessages();
@@ -156,6 +169,7 @@ export function InboxPage() {
       setTimeline([]);
       setFinalPayload(null);
       setStreamingReply("");
+      setRunStepLabel(null);
       setNewThreadOpen(false);
       setNewThreadTitle("");
     } catch (e) {
@@ -168,6 +182,7 @@ export function InboxPage() {
     setTimeline([]);
     setFinalPayload(null);
     setStreamingReply("");
+    setRunStepLabel(null);
     const acc = await postMessage({ thread_id: threadId, text: draft.trim() }).unwrap();
     setDraft("");
     setStreamUrl(`${apiBase()}${acc.stream_url}`);
@@ -278,6 +293,7 @@ export function InboxPage() {
           setThreadId(t.thread_id);
           setStreamUrl(null);
           setStreamingReply("");
+          setRunStepLabel(null);
           setTimeline([]);
           setFinalPayload(null);
         },
@@ -479,7 +495,7 @@ export function InboxPage() {
                     </div>
                   ) : (
                     <div className="rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-white px-4 py-3 text-[14px] text-[#9CA3AF] shadow-sm">
-                      Thinking…
+                      {runStepLabel ?? "Thinking…"}
                     </div>
                   )}
                 </div>

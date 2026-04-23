@@ -23,6 +23,35 @@ from shared.valkey import ValkeyClient
 
 log = structlog.get_logger()
 
+_NODE_STEP_LABELS: dict[str, str] = {
+    "concierge": "Planning…",
+    "memory": "Loading your book…",
+    "research_triage": "Checking if live research is needed…",
+    "research": "Searching sources…",
+    "companion": "Writing your reply…",
+    "intelligence": "Generating brief…",
+    "quality": "Reviewing quality…",
+    "judge": "Final check…",
+    "nudge": "Preparing nudge…",
+}
+
+
+def _label_for_graph_node(node_name: str) -> str:
+    return _NODE_STEP_LABELS.get(
+        node_name,
+        node_name.replace("_", " ").title() + "…",
+    )
+
+
+def _normalize_astream_item(item: Any) -> tuple[Any, Any] | None:
+    if not isinstance(item, tuple):
+        return None
+    if len(item) == 2:
+        return item[0], item[1]
+    if len(item) == 3:
+        return item[1], item[2]
+    return None
+
 
 async def load_model_overrides(db: AsyncSession, user_id: UUID) -> dict:
     r = await db.execute(select(UserSettings).where(UserSettings.user_id == user_id))
@@ -82,15 +111,19 @@ async def invoke_agent_graph(
     try:
         with get_openai_callback() as cb:
             async for item in graph.astream(state, config=full_config, stream_mode=["updates", "values"]):
-                if not isinstance(item, tuple) or len(item) != 2:
+                parsed = _normalize_astream_item(item)
+                if parsed is None:
+                    log.debug("graph_astream_unexpected_item", item_type=type(item).__name__)
                     continue
-                mode, chunk = item
+                mode, chunk = parsed
                 if mode == "updates" and isinstance(chunk, Mapping):
+                    now = dt.datetime.now(dt.UTC).isoformat()
                     for node_name in chunk:
+                        label = _label_for_graph_node(node_name)
                         await emit(
                             run_id,
                             "node_end",
-                            {"node": node_name, "at": dt.datetime.now(dt.UTC).isoformat()},
+                            {"node": node_name, "label": label, "at": now},
                         )
                 elif mode == "values" and chunk is not None:
                     if isinstance(chunk, Mapping):

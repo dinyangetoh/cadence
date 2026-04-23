@@ -23,6 +23,8 @@ from shared.settings import get_settings
 router = APIRouter(tags=["internal"])
 log = structlog.get_logger()
 
+_SSE_KEEPALIVE_SEC = 15.0
+
 
 class InternalInvokeBody(BaseModel):
     user_id: UUID
@@ -153,7 +155,11 @@ async def internal_stream(run_id: str, request: Request):
 
     async def gen():
         while True:
-            item = await q.get()
+            try:
+                item = await asyncio.wait_for(q.get(), timeout=_SSE_KEEPALIVE_SEC)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+                continue
             if item is None:
                 break
             seq, event, data = item

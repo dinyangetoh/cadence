@@ -18,12 +18,27 @@ variable "alb_security_group_id" {
   type = string
 }
 
+variable "internal_alb_security_group_id" {
+  type = string
+}
+
 variable "ecs_tasks_security_group_id" {
   type = string
 }
 
-variable "image_uri" {
+variable "gateway_image_uri" {
   type = string
+}
+
+variable "image_uri" {
+  type        = string
+  description = "FastAPI (AI) container image"
+}
+
+variable "internal_api_secret" {
+  type        = string
+  sensitive   = true
+  description = "Shared secret for NestJS -> FastAPI (X-Internal-Secret)"
 }
 
 variable "database_url" {
@@ -47,20 +62,21 @@ variable "sqs_interaction_ingest_url" {
   type = string
 }
 
+variable "log_group_gateway" {
+  type = string
+}
+
 variable "log_group_web" {
-  type = string
+  type        = string
+  description = "CloudWatch log group for FastAPI (AI) tasks"
 }
 
-variable "log_group_worker" {
-  type = string
-}
-
-variable "desired_count_web" {
+variable "desired_count_gateway" {
   type    = number
   default = 1
 }
 
-variable "desired_count_worker" {
+variable "desired_count_ai" {
   type    = number
   default = 1
 }

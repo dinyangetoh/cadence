@@ -5,6 +5,10 @@ locals {
 
   image_uri = var.container_image != "" ? var.container_image : "${module.ecr.repository_url}:latest"
 
+  lambda_image_uri = var.lambda_container_image != "" ? var.lambda_container_image : "${module.ecr.repository_url}:lambda"
+
+  gateway_image_uri = var.gateway_container_image != "" ? var.gateway_container_image : "${module.ecr.repository_url}:gateway"
+
   jwt = var.jwt_secret != "" ? var.jwt_secret : random_password.jwt.result
 
   db_url = format(
@@ -13,7 +17,7 @@ locals {
     module.aurora.master_password,
     module.aurora.endpoint,
     module.aurora.port,
-    "socialorbit"
+    "cadence"
   )
 
   valkey_host = coalesce(

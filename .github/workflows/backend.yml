@@ -4,11 +4,13 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "backend/**"
+      - "backend/ai/**"
+      - "backend/api/**"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
-      - "backend/**"
+      - "backend/ai/**"
+      - "backend/api/**"
       - ".github/workflows/backend.yml"
 
 permissions:
@@ -19,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend
+        working-directory: backend/ai
 
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +44,24 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: uv run --extra evals python -m evals.run_ragas
 
-      - name: Docker build
+      - name: Docker build (AI API)
         uses: docker/build-push-action@v6
         with:
-          context: backend
+          context: backend/ai
           push: false
-          tags: socialorbit-backend:ci
+          tags: cadence-ai:ci
+
+      - name: Docker build (Lambda worker)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/ai
+          file: backend/ai/Dockerfile.lambda
+          push: false
+          tags: cadence-worker-lambda:ci
+
+      - name: Docker build (NestJS gateway)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/api
+          push: false
+          tags: cadence-api:ci

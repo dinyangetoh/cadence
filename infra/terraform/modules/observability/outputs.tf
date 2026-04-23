@@ -5,3 +5,7 @@ output "log_group_web" {
 output "log_group_worker" {
   value = aws_cloudwatch_log_group.backend_worker.name
 }
+
+output "log_group_gateway" {
+  value = aws_cloudwatch_log_group.gateway.name
+}

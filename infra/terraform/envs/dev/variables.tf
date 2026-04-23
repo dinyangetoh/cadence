@@ -5,7 +5,7 @@ variable "aws_region" {
 
 variable "project" {
   type    = string
-  default = "socialorbit"
+  default = "cadence"
 }
 
 variable "environment" {
@@ -22,12 +22,24 @@ variable "github_org" {
 variable "github_repo" {
   type        = string
   description = "Repository name (without org)"
-  default     = "social-orbit"
+  default     = "cadence"
 }
 
 variable "container_image" {
   type        = string
   description = "Full ECR image URI including tag; leave empty to use ECR repo :latest"
+  default     = ""
+}
+
+variable "lambda_container_image" {
+  type        = string
+  description = "ECR image for SQS worker Lambdas (build with backend/ai/Dockerfile.lambda); default :lambda tag"
+  default     = ""
+}
+
+variable "gateway_container_image" {
+  type        = string
+  description = "ECR image for NestJS gateway (backend/api/Dockerfile); default :gateway tag"
   default     = ""
 }
 

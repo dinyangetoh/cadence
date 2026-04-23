@@ -9,7 +9,7 @@ Terraform modules under `terraform/modules/` and environment root `terraform/env
 
    ```bash
    aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <account>.dkr.ecr.us-east-1.amazonaws.com
-   docker build -t <ecr_url>:latest -f backend/Dockerfile backend
+   docker build -t <ecr_url>:latest -f backend/ai/Dockerfile backend/ai
    docker push <ecr_url>:latest
    ```
 

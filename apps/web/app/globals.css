@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --color-cadence-bg: #f9f8f6;
+  --color-cadence-surface: #ffffff;
+  --color-cadence-border: #e5e3de;
+  --color-cadence-text: #1a1a1a;
+  --color-cadence-muted: #6b6660;
+  --color-cadence-accent: #2563eb;
+  --color-cadence-accent-hover: #1d4ed8;
+  --color-cadence-user-bubble: #2563eb;
+  --color-cadence-assistant-bubble: #f0efec;
+  --color-cadence-assistant-text: #1a1a1a;
+  --color-cadence-accent-text: #ffffff;
+
+  --radius-cadence: 10px;
+  --shadow-cadence: 0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--color-cadence-text);
+    background: var(--color-cadence-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--color-cadence-accent);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  h1,
+  h2,
+  h3 {
+    margin: 0 0 0.5em;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  h1 {
+    font-size: 1.4rem;
+  }
+
+  h2 {
+    font-size: 1.1rem;
+  }
+}

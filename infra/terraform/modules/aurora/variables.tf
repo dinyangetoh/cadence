@@ -16,7 +16,7 @@ variable "allowed_security_group_ids" {
 
 variable "database_name" {
   type    = string
-  default = "socialorbit"
+  default = "cadence"
 }
 
 variable "master_username" {

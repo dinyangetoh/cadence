@@ -38,23 +38,44 @@ module "valkey" {
 module "ecs" {
   source = "../../modules/ecs"
 
+  prefix                         = local.prefix
+  aws_region                     = var.aws_region
+  vpc_id                         = module.network.vpc_id
+  public_subnet_ids              = module.network.subnet_ids
+  alb_security_group_id          = aws_security_group.alb.id
+  internal_alb_security_group_id = aws_security_group.internal_alb.id
+  ecs_tasks_security_group_id    = aws_security_group.ecs_tasks.id
+  gateway_image_uri              = local.gateway_image_uri
+  image_uri                      = local.image_uri
+  internal_api_secret            = random_password.internal_api.result
+  database_url                   = local.db_url
+  valkey_url                     = local.valkey_url
+  sqs_brief_scan_url             = module.sqs.queue_urls["brief-scan"]
+  sqs_nudge_scan_url             = module.sqs.queue_urls["nudge-scan"]
+  sqs_interaction_ingest_url     = module.sqs.queue_urls["interaction-ingest"]
+  log_group_gateway              = module.observability.log_group_gateway
+  log_group_web                  = module.observability.log_group_web
+  jwt_secret                     = local.jwt
+
+  depends_on = [module.aurora, module.valkey]
+}
+
+module "lambda_workers" {
+  source = "../../modules/lambda-workers"
+
   prefix                      = local.prefix
   aws_region                  = var.aws_region
   vpc_id                      = module.network.vpc_id
-  public_subnet_ids           = module.network.subnet_ids
-  alb_security_group_id       = aws_security_group.alb.id
-  ecs_tasks_security_group_id = aws_security_group.ecs_tasks.id
-  image_uri                   = local.image_uri
+  subnet_ids                  = module.network.subnet_ids
+  lambda_security_group_ids   = [aws_security_group.ecs_tasks.id]
+  image_uri                   = local.lambda_image_uri
   database_url                = local.db_url
   valkey_url                  = local.valkey_url
-  sqs_brief_scan_url          = module.sqs.queue_urls["brief-scan"]
-  sqs_nudge_scan_url          = module.sqs.queue_urls["nudge-scan"]
-  sqs_interaction_ingest_url  = module.sqs.queue_urls["interaction-ingest"]
-  log_group_web               = module.observability.log_group_web
-  log_group_worker            = module.observability.log_group_worker
   jwt_secret                  = local.jwt
+  brief_queue_arn             = module.sqs.queue_arns["brief-scan"]
+  nudge_queue_arn             = module.sqs.queue_arns["nudge-scan"]
 
-  depends_on = [module.aurora, module.valkey]
+  depends_on = [module.sqs, module.aurora, module.valkey]
 }
 
 module "event_schedulers" {

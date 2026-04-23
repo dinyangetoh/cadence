@@ -49,7 +49,7 @@ export const cadenceApi = createApi({
         body.set("username", email);
         body.set("password", password);
         return {
-          url: "/auth/token",
+          url: "/auth/login",
           method: "POST",
           body: body.toString(),
           headers: { "Content-Type": "application/x-www-form-urlencoded" },

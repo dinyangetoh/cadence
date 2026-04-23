@@ -38,7 +38,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/token": {
+    "/auth/login": {
         parameters: {
             query?: never;
             header?: never;

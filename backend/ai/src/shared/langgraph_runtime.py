@@ -4,12 +4,16 @@ from typing import Any
 
 import structlog
 from langgraph.checkpoint.memory import MemorySaver
+from psycopg import sql
 
 from graph.builder import build_graph
 from shared.checkpoint_dsn import to_psycopg_dsn
 from shared.settings import Settings, get_settings
 
 log = structlog.get_logger()
+
+# Isolated schema so checkpoint DDL never collides with app tables / orphaned pg types in public.
+_CHECKPOINT_SCHEMA = "langgraph_checkpoint"
 
 
 async def build_langgraph_stack(settings: Settings | None = None) -> tuple[Any, Any | None]:
@@ -25,6 +29,12 @@ async def build_langgraph_stack(settings: Settings | None = None) -> tuple[Any, 
 
         pg_cp_conn = await AsyncConnection.connect(
             dsn, autocommit=True, prepare_threshold=0, row_factory=dict_row
+        )
+        await pg_cp_conn.execute(
+            sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(_CHECKPOINT_SCHEMA))
+        )
+        await pg_cp_conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(_CHECKPOINT_SCHEMA))
         )
         checkpointer = AsyncPostgresSaver(conn=pg_cp_conn)
         await checkpointer.setup()

@@ -38,8 +38,8 @@ export class AuthController {
     return out;
   }
 
-  @Post("token")
-  async token(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  @Post("login")
+  async login(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const username = String(req.body?.username ?? "");
     const password = String(req.body?.password ?? "");
     const out = await this.auth.login(username, password);

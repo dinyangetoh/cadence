@@ -15,4 +15,6 @@ export type TraceFinalPayload = {
   } | null;
   response?: string | null;
   error?: string;
+  research_summary?: string | null;
+  research_citations?: { title: string; url: string; snippet: string }[] | null;
 };

@@ -135,6 +135,23 @@ async def invoke_agent_graph(
         out = dict(out)
         out["response"] = resp_display
 
+    cite_out: list[dict[str, Any]] | None = None
+    cites = out.get("research_citations") if isinstance(out, dict) else None
+    if isinstance(cites, list) and cites:
+        cite_out = []
+        for c in cites[:12]:
+            if not isinstance(c, dict):
+                continue
+            cite_out.append(
+                {
+                    "title": str(c.get("title", ""))[:512],
+                    "url": str(c.get("url", ""))[:1024],
+                    "snippet": str(c.get("snippet", ""))[:400],
+                }
+            )
+    summary_raw = (out.get("research_summary") if isinstance(out, dict) else None) or ""
+    summary_out: str | None = str(summary_raw)[:8000] if str(summary_raw).strip() else None
+
     await emit(
         run_id,
         "final",
@@ -150,6 +167,8 @@ async def invoke_agent_graph(
             "judge_payload": out.get("judge_payload") if isinstance(out, dict) else None,
             "execution_plan": plan,
             "pending_commit": pending_commit_payload,
+            "research_summary": summary_out,
+            "research_citations": cite_out,
         },
     )
     await emit(run_id, "done", {})

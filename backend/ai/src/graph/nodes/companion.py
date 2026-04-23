@@ -20,6 +20,7 @@ from shared.models_registry import ModelRegistry, parse_model_overrides
 
 _EXPLICIT_COMMITMENT = re.compile(
     r"(?is)\b("
+    r"add\s+as\s+(a\s+)?commitment\b|"
     r"add\s+(a\s+)?commitment\b|"
     r"create\s+(a\s+)?commitment\b|"
     r"record\s+(a\s+)?commitment\b|"

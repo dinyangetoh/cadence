@@ -103,5 +103,7 @@ async def concierge_node(state: CadenceState, config: RunnableConfig) -> dict[st
     return {
         "execution_plan": plan,
         "needs_research": needs_research,
+        "research_summary": "",
+        "research_citations": [],
         "cost_usd": state.get("cost_usd", 0.0) + 0.0001,
     }

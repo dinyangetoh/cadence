@@ -43,6 +43,7 @@ class CadenceState(TypedDict, total=False):
     research_confirm_with_user: bool | None
     langsmith_run_url: str | None
     companion_tool_trace: list[dict]
+    guardrail_denied: bool | None
 
 
 def user_message(text: str) -> HumanMessage:

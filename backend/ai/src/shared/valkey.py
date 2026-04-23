@@ -53,6 +53,38 @@ class ValkeyClient:
             await self._client.expire(key, ex)
         return v
 
+    async def incrbyfloat_expire(self, key: str, amount: float, ex: int) -> float:
+        await self.connect()
+        v = float(await self._client.incrbyfloat(key, amount))
+        await self._client.expire(key, ex)
+        return v
+
     async def delete(self, key: str) -> None:
         await self.connect()
         await self._client.delete(key)
+
+    async def xadd(self, key: str, fields: dict[str, str], maxlen: int = 500) -> str:
+        await self.connect()
+        entry_id = await self._client.xadd(key, fields, maxlen=maxlen, approximate=True)
+        await self._client.expire(key, 3600)
+        return entry_id
+
+    async def xread_blocking(
+        self,
+        key: str,
+        last_id: str,
+        *,
+        count: int = 100,
+        block_ms: int = 15000,
+    ) -> list[tuple[str, dict]] | None:
+        await self.connect()
+        results = await self._client.xread(
+            streams={key: last_id}, count=count, block=block_ms
+        )
+        if not results:
+            return None
+        out: list[tuple[str, dict]] = []
+        for _stream_name, entries in results:
+            for entry_id, fields in entries:
+                out.append((entry_id, fields))
+        return out or None

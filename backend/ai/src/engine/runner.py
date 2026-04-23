@@ -4,6 +4,7 @@ import asyncio
 import datetime as dt
 import uuid
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -206,6 +207,15 @@ async def _finalize_graph_invocation(
             )
     summary_raw = (out.get("research_summary") or "") or ""
     summary_out: str | None = str(summary_raw)[:8000] if str(summary_raw).strip() else None
+    # flush run cost to daily accumulator (powers the guardrails daily cap check)
+    if cost_usd > 0:
+        try:
+            today_str = date.today().isoformat()
+            cost_key = f"cadence:cost:{user_id}:{today_str}"
+            await valkey.incrbyfloat_expire(cost_key, cost_usd, ex=86400)
+        except Exception:
+            pass
+
     await emit(
         run_id,
         "final",

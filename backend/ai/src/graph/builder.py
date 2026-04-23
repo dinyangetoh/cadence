@@ -5,6 +5,7 @@ from typing import Literal
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
+from engine.guardrails import guardrails_node
 from graph.nodes.companion import companion_node
 from graph.nodes.concierge import concierge_node
 from graph.nodes.intelligence import intelligence_node
@@ -16,6 +17,10 @@ from graph.nodes.research import research_node
 from graph.nodes.research_hitl import research_hitl_node
 from graph.nodes.research_triage import research_triage_node
 from graph.state import CadenceState
+
+
+def route_after_guardrails(state: CadenceState) -> str:
+    return END if state.get("guardrail_denied") else "concierge"
 
 
 def _plan_requests_intelligence(state: CadenceState) -> bool:
@@ -64,6 +69,7 @@ def route_after_quality(state: CadenceState) -> Literal["companion", "judge"]:
 
 def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g = StateGraph(CadenceState)
+    g.add_node("guardrails_check", guardrails_node)
     g.add_node("concierge", concierge_node)
     g.add_node("memory", memory_node)
     g.add_node("intelligence", intelligence_node)
@@ -75,7 +81,12 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g.add_node("quality", quality_node)
     g.add_node("judge", judge_node)
 
-    g.add_edge(START, "concierge")
+    g.add_edge(START, "guardrails_check")
+    g.add_conditional_edges(
+        "guardrails_check",
+        route_after_guardrails,
+        {"concierge": "concierge", END: END},
+    )
     g.add_edge("concierge", "memory")
     g.add_conditional_edges(
         "memory",

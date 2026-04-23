@@ -3,6 +3,21 @@ from __future__ import annotations
 from graph.builder import build_graph
 
 
+def test_compiled_graph_includes_guardrails():
+    g = build_graph()
+    graph = g.get_graph()
+    assert "guardrails_check" in graph.nodes
+
+
+def test_route_after_guardrails():
+    from graph.builder import route_after_guardrails
+    from langgraph.graph import END
+
+    assert route_after_guardrails({"guardrail_denied": True}) == END
+    assert route_after_guardrails({"guardrail_denied": False}) == "concierge"
+    assert route_after_guardrails({}) == "concierge"
+
+
 def test_compiled_graph_includes_judge():
     g = build_graph()
     graph = g.get_graph()

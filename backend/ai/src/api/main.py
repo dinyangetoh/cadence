@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.middlewares.internal_gate import InternalGateMiddleware
+from engine import sse as sse_bus
 from api.routes.dev import router as dev_router
 from api.routes.health import router as health_router
 from api.routes.internal_invoke import router as internal_invoke_router
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
     vk = ValkeyClient()
     await vk.connect()
     app.state.valkey = vk
+    sse_bus.configure_valkey(vk)
 
     graph, pg_cp_conn = await build_langgraph_stack(s)
     app.state.graph = graph

@@ -15,7 +15,7 @@ from ulid import ULID
 from db.models import AgentRun, ChatMessage, ChatThread
 from db.session import get_session_factory
 from engine.runner import invoke_agent_graph, resume_agent_graph
-from engine.sse import register_run
+from engine.sse import _valkey as _sse_valkey, register_run
 from graph.state import CadenceState
 from shared.calendar_tokens import seal_refresh_token
 from shared.settings import get_settings
@@ -245,6 +245,51 @@ async def _run_chat_job(
 
 @router.get("/stream")
 async def internal_stream(run_id: str, request: Request):
+    from engine import sse as sse_bus
+    from fastapi.responses import StreamingResponse
+
+    _sse_headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+    }
+
+    valkey = sse_bus._valkey
+    if valkey is not None:
+        # Valkey Streams path — survives task restarts, supports reconnect via Last-Event-ID
+        raw_last = (
+            request.headers.get("last-event-id")
+            or request.headers.get("Last-Event-ID")
+            or "0-0"
+        )
+        if raw_last in ("0", ""):
+            raw_last = "0-0"
+        stream_key = f"cadence:sse:{run_id}"
+
+        async def gen_valkey():
+            last_id = raw_last
+            while True:
+                try:
+                    entries = await valkey.xread_blocking(
+                        stream_key, last_id, count=100, block_ms=int(_SSE_KEEPALIVE_SEC * 1000)
+                    )
+                except Exception:
+                    yield ": keepalive\n\n"
+                    continue
+                if not entries:
+                    yield ": keepalive\n\n"
+                    continue
+                for entry_id, fields in entries:
+                    last_id = entry_id
+                    event = fields.get("event", "message")
+                    data = fields.get("data", "{}")
+                    yield f"id: {entry_id}\nevent: {event}\ndata: {data}\n\n"
+                    if event == "done":
+                        return
+
+        return StreamingResponse(gen_valkey(), media_type="text/event-stream", headers=_sse_headers)
+
+    # In-memory fallback (local dev without Valkey)
     raw_last = request.headers.get("last-event-id") or request.headers.get("Last-Event-ID") or "0"
     try:
         after_seq = int(raw_last)
@@ -252,7 +297,7 @@ async def internal_stream(run_id: str, request: Request):
         after_seq = 0
     q = await register_run(run_id, after_seq=after_seq)
 
-    async def gen():
+    async def gen_memory():
         while True:
             try:
                 item = await asyncio.wait_for(q.get(), timeout=_SSE_KEEPALIVE_SEC)
@@ -264,11 +309,4 @@ async def internal_stream(run_id: str, request: Request):
             seq, event, data = item
             yield f"id: {seq}\nevent: {event}\ndata: {data}\n\n"
 
-    from fastapi.responses import StreamingResponse
-
-    headers = {
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
-    }
-    return StreamingResponse(gen(), media_type="text/event-stream", headers=headers)
+    return StreamingResponse(gen_memory(), media_type="text/event-stream", headers=_sse_headers)

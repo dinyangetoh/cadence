@@ -8,7 +8,6 @@ Exits 0 if mean overall judge score >= MIN_SCORE, 1 otherwise.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
 from typing import Any
@@ -74,8 +73,8 @@ _CASES: list[dict[str, str]] = [
 async def _score_case(llm: Any, case: dict[str, str]) -> float:
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    from prompts.judge import JUDGE_SYSTEM_PROMPT, judge_user_content
     from graph.nodes.judge import JudgeOut
+    from prompts.judge import JUDGE_SYSTEM_PROMPT, judge_user_content
 
     system = SystemMessage(content=JUDGE_SYSTEM_PROMPT)
     human = HumanMessage(

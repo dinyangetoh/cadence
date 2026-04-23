@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import UserSettings
+from engine.guardrails import daily_cost_key
 from engine.sse import close_run, emit
 from graph.state import CadenceState
 from shared.models_registry import ModelRegistry, parse_model_overrides
@@ -211,8 +212,7 @@ async def _finalize_graph_invocation(
     if cost_usd > 0:
         try:
             today_str = date.today().isoformat()
-            cost_key = f"cadence:cost:{user_id}:{today_str}"
-            await valkey.incrbyfloat_expire(cost_key, cost_usd, ex=86400)
+            await valkey.incrbyfloat_expire(daily_cost_key(str(user_id), today_str), cost_usd, ex=86400)
         except Exception:
             pass
 

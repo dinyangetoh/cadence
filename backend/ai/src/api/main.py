@@ -7,12 +7,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.middlewares.internal_gate import InternalGateMiddleware
-from engine import sse as sse_bus
 from api.routes.dev import router as dev_router
 from api.routes.health import router as health_router
 from api.routes.internal_invoke import router as internal_invoke_router
 from api.routes.telegram import router as telegram_router
 from api.routes.transcribe import router as transcribe_router
+from engine import sse as sse_bus
 from shared.langgraph_runtime import build_langgraph_stack
 from shared.observability import apply_langsmith_env
 from shared.settings import get_settings

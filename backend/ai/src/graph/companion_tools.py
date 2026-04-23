@@ -111,7 +111,6 @@ def build_create_commitment_tool(
     *,
     session: Any,
     user_id: UUID,
-    incoming: str,
     sse_run_id: str | None,
     correlation_id: str,
     trace: list[dict[str, Any]],
@@ -131,22 +130,6 @@ def build_create_commitment_tool(
         priority: str | None = "medium",
         notes: str | None = None,
     ) -> str:
-        if not explicit_commitment_request(incoming):
-            msg = (
-                "Skipped: user message was not an explicit commitment request. "
-                "Reply in natural language; use [PENDING_COMMIT:title] only if a soft confirm is appropriate."
-            )
-            _append_trace(trace, tool_name="create_commitment", ok=False, error="not_explicit_request")
-            log.info(
-                "companion_tool",
-                tool_name="create_commitment",
-                ok=False,
-                user_id=str(user_id),
-                correlation_id=correlation_id,
-                reason="not_explicit_request",
-            )
-            await _emit_tool_executed(sse_run_id, tool_name="create_commitment", ok=False, error="not_explicit_request")
-            return msg
         raw_title = (title or "").strip()
         if not raw_title:
             _append_trace(trace, tool_name="create_commitment", ok=False, error="empty_title")
@@ -403,34 +386,23 @@ def build_companion_tool_list(
     *,
     session: Any,
     user_id: UUID,
-    incoming_message: str,
     sse_run_id: str | None,
     correlation_id: str,
-    execution_plan: dict[str, Any] | None,
     trace: list[dict[str, Any]],
 ) -> list[StructuredTool]:
-    want_commit = explicit_commitment_request(incoming_message)
-    want_book = book_mutation_heuristic(incoming_message) or primary_intent_suggests_book_tools(execution_plan)
-    tools: list[StructuredTool] = []
-    if want_commit:
-        tools.append(
-            build_create_commitment_tool(
-                session=session,
-                user_id=user_id,
-                incoming=incoming_message,
-                sse_run_id=sse_run_id,
-                correlation_id=correlation_id,
-                trace=trace,
-            )
-        )
-    if want_book:
-        tools.append(
-            build_update_person_book_fields_tool(
-                session=session,
-                user_id=user_id,
-                sse_run_id=sse_run_id,
-                correlation_id=correlation_id,
-                trace=trace,
-            )
-        )
-    return tools
+    return [
+        build_create_commitment_tool(
+            session=session,
+            user_id=user_id,
+            sse_run_id=sse_run_id,
+            correlation_id=correlation_id,
+            trace=trace,
+        ),
+        build_update_person_book_fields_tool(
+            session=session,
+            user_id=user_id,
+            sse_run_id=sse_run_id,
+            correlation_id=correlation_id,
+            trace=trace,
+        ),
+    ]

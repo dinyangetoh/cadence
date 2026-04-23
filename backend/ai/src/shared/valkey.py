@@ -56,7 +56,7 @@ class ValkeyClient:
     async def incrbyfloat_expire(self, key: str, amount: float, ex: int) -> float:
         await self.connect()
         v = float(await self._client.incrbyfloat(key, amount))
-        await self._client.expire(key, ex)
+        await self._client.expire(key, ex, nx=True)
         return v
 
     async def delete(self, key: str) -> None:
@@ -66,7 +66,7 @@ class ValkeyClient:
     async def xadd(self, key: str, fields: dict[str, str], maxlen: int = 500) -> str:
         await self.connect()
         entry_id = await self._client.xadd(key, fields, maxlen=maxlen, approximate=True)
-        await self._client.expire(key, 3600)
+        await self._client.expire(key, 3600, nx=True)
         return entry_id
 
     async def xread_blocking(

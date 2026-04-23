@@ -8,7 +8,9 @@ from shared.settings import get_settings
 
 
 class InternalGateMiddleware(BaseHTTPMiddleware):
-    """When INTERNAL_API_SECRET is set: only /health and /internal/* are served; /internal/* requires x-internal-secret."""
+    """When INTERNAL_API_SECRET is set: only /health and /internal/* are served;
+    /internal/* requires the x-internal-secret header.
+    """
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path

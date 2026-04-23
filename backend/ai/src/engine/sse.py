@@ -14,12 +14,16 @@ if TYPE_CHECKING:
 # task can serve any stream and clients can reconnect with Last-Event-ID.
 # When None, falls back to the in-memory queue (local dev / no Redis).
 # ---------------------------------------------------------------------------
-_valkey: "ValkeyClient | None" = None
+_valkey: ValkeyClient | None = None
 
 
-def configure_valkey(v: "ValkeyClient") -> None:
+def configure_valkey(v: ValkeyClient) -> None:
     global _valkey
     _valkey = v
+
+
+def is_valkey_configured() -> bool:
+    return _valkey is not None
 
 
 # ---------------------------------------------------------------------------

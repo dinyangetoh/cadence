@@ -122,15 +122,12 @@ async def _companion_with_optional_tools(
     extra = 0.0
     trace: list[dict[str, Any]] = []
     correlation_id = (state.get("correlation_id") or "").strip() or "unknown"
-    plan = state.get("execution_plan") if isinstance(state.get("execution_plan"), dict) else None
 
     tools = build_companion_tool_list(
         session=session,
         user_id=uid,
-        incoming_message=msg,
         sse_run_id=sse_run_id,
         correlation_id=correlation_id,
-        execution_plan=plan,
         trace=trace,
     )
     base = [system, *history, HumanMessage(content=msg)] if history else [system, HumanMessage(content=msg)]

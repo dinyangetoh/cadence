@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from sqlalchemy import delete, select
 
 from db.models import ResearchKb
+from engine.sse import emit
 from graph.state import CadenceState
 from prompts.research import research_synthesizer_system
 from shared.models_registry import ModelRegistry, parse_model_overrides
@@ -25,7 +26,6 @@ from shared.research_qdrant import (
     search_similar,
     upsert_chunk,
 )
-from engine.sse import emit
 from shared.settings import get_settings
 from shared.web_search import search_web
 
@@ -51,7 +51,7 @@ async def research_node(state: CadenceState, config: RunnableConfig) -> dict[str
                 "node": "research",
                 "label": "Searching the web…",
                 "phase": "started",
-                "at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "at": dt.datetime.now(dt.UTC).isoformat(),
             },
         )
     registry: ModelRegistry = conf["registry"]

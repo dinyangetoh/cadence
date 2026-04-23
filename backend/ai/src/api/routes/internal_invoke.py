@@ -15,7 +15,7 @@ from ulid import ULID
 from db.models import AgentRun, ChatMessage, ChatThread
 from db.session import get_session_factory
 from engine.runner import invoke_agent_graph, resume_agent_graph
-from engine.sse import _valkey as _sse_valkey, register_run
+from engine.sse import is_valkey_configured, register_run
 from graph.state import CadenceState
 from shared.calendar_tokens import seal_refresh_token
 from shared.settings import get_settings
@@ -245,8 +245,9 @@ async def _run_chat_job(
 
 @router.get("/stream")
 async def internal_stream(run_id: str, request: Request):
-    from engine import sse as sse_bus
     from fastapi.responses import StreamingResponse
+
+    from engine import sse as sse_bus
 
     _sse_headers = {
         "Cache-Control": "no-cache",
@@ -254,8 +255,8 @@ async def internal_stream(run_id: str, request: Request):
         "X-Accel-Buffering": "no",
     }
 
-    valkey = sse_bus._valkey
-    if valkey is not None:
+    if is_valkey_configured():
+        valkey = sse_bus._valkey
         # Valkey Streams path — survives task restarts, supports reconnect via Last-Event-ID
         raw_last = (
             request.headers.get("last-event-id")
@@ -301,7 +302,7 @@ async def internal_stream(run_id: str, request: Request):
         while True:
             try:
                 item = await asyncio.wait_for(q.get(), timeout=_SSE_KEEPALIVE_SEC)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 yield ": keepalive\n\n"
                 continue
             if item is None:

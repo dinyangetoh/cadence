@@ -3,15 +3,22 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import structlog
 from langchain_core.runnables import RunnableConfig
 
 from graph.state import CadenceState
+
+log = structlog.get_logger()
 
 _RATE_LIMIT_PER_MIN = 10
 _DAILY_COST_CAP_USD = 1.00
 _MAX_MESSAGE_CHARS = 4000
 
 _CRON_CHANNELS = ("cron_brief", "cron_nudge")
+
+
+def daily_cost_key(user_id: str, day: str) -> str:
+    return f"cadence:cost:{user_id}:{day}"
 
 
 async def guardrails_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
@@ -48,11 +55,11 @@ async def guardrails_node(state: CadenceState, config: RunnableConfig) -> dict[s
                 "guardrail_denied": True,
             }
     except Exception:
-        pass
+        log.warning("guardrails_rate_limit_check_failed", user_id=user_id)
 
     # 3. daily cost cap: $1.00/user/day
     today = date.today().isoformat()
-    cost_key = f"cadence:cost:{user_id}:{today}"
+    cost_key = daily_cost_key(user_id, today)
     try:
         raw = await valkey.get(cost_key)
         if raw is not None and float(raw) >= _DAILY_COST_CAP_USD:
@@ -61,6 +68,6 @@ async def guardrails_node(state: CadenceState, config: RunnableConfig) -> dict[s
                 "guardrail_denied": True,
             }
     except Exception:
-        pass
+        log.warning("guardrails_cost_cap_check_failed", user_id=user_id)
 
     return {"guardrail_denied": False}

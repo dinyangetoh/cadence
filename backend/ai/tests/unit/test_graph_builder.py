@@ -10,8 +10,9 @@ def test_compiled_graph_includes_guardrails():
 
 
 def test_route_after_guardrails():
-    from graph.builder import route_after_guardrails
     from langgraph.graph import END
+
+    from graph.builder import route_after_guardrails
 
     assert route_after_guardrails({"guardrail_denied": True}) == END
     assert route_after_guardrails({"guardrail_denied": False}) == "concierge"

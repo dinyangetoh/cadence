@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from graph.companion_tools import book_mutation_heuristic, explicit_commitment_request, primary_intent_suggests_book_tools
+from graph.companion_tools import (
+    book_mutation_heuristic,
+    explicit_commitment_request,
+    primary_intent_suggests_book_tools,
+)
 
 
 def test_explicit_commitment_request_positive():

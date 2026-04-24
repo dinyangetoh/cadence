@@ -36,9 +36,22 @@ def _plan_requests_intelligence(state: CadenceState) -> bool:
     return "intelligence" in seq or "intelligence" in agents
 
 
+def _plan_requests_research(state: CadenceState) -> bool:
+    plan = state.get("execution_plan") or {}
+    if not isinstance(plan, dict):
+        return False
+    seq = plan.get("sequence") or []
+    agents = plan.get("agentsRequired") or []
+    if not isinstance(seq, list):
+        seq = []
+    if not isinstance(agents, list):
+        agents = []
+    return "research" in seq or "research" in agents
+
+
 def route_after_memory(
     state: CadenceState,
-) -> Literal["intelligence", "nudge", "research_triage"]:
+) -> Literal["intelligence", "nudge", "research_triage", "companion"]:
     ch = state.get("channel", "web")
     if ch == "cron_brief":
         return "intelligence"
@@ -46,13 +59,19 @@ def route_after_memory(
         return "nudge"
     if ch not in ("cron_brief", "cron_nudge") and _plan_requests_intelligence(state):
         return "intelligence"
-    return "research_triage"
+    if _plan_requests_research(state):
+        return "research_triage"
+    return "companion"
 
 
-def route_after_intelligence(state: CadenceState) -> Literal["quality", "research_triage"]:
+def route_after_intelligence(
+    state: CadenceState,
+) -> Literal["quality", "research_triage", "companion"]:
     if state.get("channel") == "cron_brief":
         return "quality"
-    return "research_triage"
+    if _plan_requests_research(state):
+        return "research_triage"
+    return "companion"
 
 
 def route_after_research_hitl(state: CadenceState) -> Literal["research", "companion"]:
@@ -95,6 +114,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
             "intelligence": "intelligence",
             "nudge": "nudge",
             "research_triage": "research_triage",
+            "companion": "companion",
         },
     )
     g.add_edge("research_triage", "research_hitl")
@@ -114,6 +134,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
         {
             "quality": "quality",
             "research_triage": "research_triage",
+            "companion": "companion",
         },
     )
     g.add_edge("nudge", "quality")

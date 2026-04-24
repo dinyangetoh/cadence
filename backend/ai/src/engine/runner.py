@@ -29,7 +29,7 @@ log = structlog.get_logger()
 _NODE_STEP_LABELS: dict[str, str] = {
     "concierge": "Planning…",
     "memory": "Loading your book…",
-    "research_triage": "Checking if live research is needed…",
+    "research_triage": "Preparing research step…",
     "research_hitl": "Waiting for your confirmation…",
     "research": "Searching sources…",
     "companion": "Writing your reply…",

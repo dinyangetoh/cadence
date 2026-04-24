@@ -1,3 +1,8 @@
+"""Research triage: when reached from the compiled graph, Concierge already set needs_research.
+
+The LLM branch below only runs if needs_research is false (e.g. direct node tests or future callers).
+"""
+
 from __future__ import annotations
 
 import json
@@ -31,6 +36,7 @@ class TriageOut(BaseModel):
 async def research_triage_node(state: CadenceState, config: RunnableConfig) -> dict[str, Any]:
     if state.get("needs_research"):
         return {"research_confirm_with_user": False}
+    # Unreachable from build_graph() today; kept for isolated tests / tooling.
     conf = config.get("configurable", {})
     api_key = conf.get("openai_api_key") or None
     if not api_key:

@@ -114,7 +114,8 @@ Browser / Mobile (Vercel)     Telegram Bot
   │                                       │                │
   │              ┌─ intelligence (cron_brief) → quality → judge │
   │              ├─ nudge (cron_nudge) → quality → judge   │
-  │              └─ research_triage → research_hitl         │
+  │              ├─ companion (plan has no research) → quality → judge │
+  │              └─ research_triage → research_hitl (plan includes research) │
   │                       ├─ research → companion → quality → judge │
   │                       └─ companion → quality → judge    │
   └────────────────────────────────────────────────────────┘
@@ -136,7 +137,7 @@ The FastAPI service has **no public ALB target group** — it is reachable only 
 | **Companion** | GPT-4.1 | Main conversational agent. Uses relationship context, brief, and research. Supports tool calls: `add_person`, `create_commitment`, `update_person_book_fields`. Streams SSE deltas. |
 | **Nudge** | GPT-4.1-mini | Proactive nudge generation. Checks `nudge_log` for deduplication (max 2/advisor/day enforced via DB unique constraint). |
 
-**Supporting nodes:** `research_triage` (decides if live search is needed), `research` (Tavily/DuckDuckGo → embed → retrieve → cite), `quality` (self-scores 0–1, retries companion up to 2× if < 0.70), `judge` (post-run scoring on helpfulness, empathy, groundedness, safety).
+**Supporting nodes:** `research_triage` / `research_hitl` (entered only when Concierge puts `research` in the plan; HITL may confirm before live search), `research` (Tavily/DuckDuckGo → embed → retrieve → cite), `quality` (self-scores 0–1, retries companion up to 2× if < 0.70), `judge` (post-run scoring on helpfulness, empathy, groundedness, safety).
 
 ### LangGraph Node Map
 

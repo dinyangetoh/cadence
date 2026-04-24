@@ -372,7 +372,7 @@ backend/ai/
 │   │   └── nodes/
 │   │       ├── concierge.py         # Intent parsing → ExecutionPlan (CoT, few-shot)
 │   │       ├── memory.py            # Loads relationship graph + interaction history
-│   │       ├── research_triage.py   # Decides if RAG needed + query formulation
+│   │       ├── research_triage.py   # Passthrough when graph routes here (Concierge scheduled research)
 │   │       ├── research.py          # pgvector semantic search + web search tool
 │   │       ├── companion.py         # Core response generation (GPT-4.1)
 │   │       ├── intelligence.py      # Daily brief synthesis
@@ -546,24 +546,13 @@ Incoming message
     │                                        ▼
     │                                      [END] → writes NudgeLog → Telegram (if warranted)
     │
-    ├── "research" in agents_required ──► [research_triage]
-    │                                        │
-    │                                   Formulates pgvector query
-    │                                        ▼
-    │                                    [research]
-    │                                        │
-    │                                   pgvector semantic search
-    │                                   + OpenAI web search tool if KB insufficient
-    │                                        ▼
-    │                                    [companion] ────────────────────────┐
-    │                                                                        │
-    └── default ──────────────────────► [companion]                         │
-                                             │                              │
-                                        Model: gpt-4.1                      │
-                                        Prompt: COMPANION_PROMPT_VERSION    │
-                                        Injects: relationship_context       │
-                                        Peer-delegate: calls [research]     ◄┘
-                                        as tool if needed mid-response
+    ├── "research" in ExecutionPlan ───► [research_triage] → [research_hitl] → [research] → [companion]
+    │
+    └── default (plan omits research) ─► [companion]
+                                             │
+                                        Model: gpt-4.1
+                                        Prompt: COMPANION_PROMPT_VERSION
+                                        Injects: relationship_context
                                              │
                                          [quality]
                                              │

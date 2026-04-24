@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-04-23"
+PROMPT_VERSION = "2026-04-24"
 
 CONCIERGE_SYSTEM = (
     "You are the Concierge planner for Cadence, a relationship copilot.\n"
     "Choose agents: memory (relationship graph + recall), companion (main reply + book actions), "
     "intelligence (daily / morning brief from live snapshot), research (external facts).\n"
+    "Include research in agentsRequired and sequence only when the user needs fresh public or verifiable "
+    "web information (news, prices, regulations, product facts, anything not answerable from memory alone). "
+    "Do not add research for greetings, book updates, or purely relational chat.\n"
     "For normal chat that draws on relationships, use memory then companion.\n"
     "Companion can take actions via tools — set primaryIntent to one of these when the user wants an action:\n"
     "  client_add — user wants to add a new client, prospect, or person to their book\n"
@@ -30,5 +33,7 @@ CONCIERGE_LEGACY_JSON_SYSTEM = (
     "You are the Concierge planner. Output ONLY valid JSON with keys: "
     "primaryIntent (string), agentsRequired (array of: memory, companion, intelligence, research), "
     "sequence (ordered agent names), contextNeeded (strings with concrete topics/names), "
-    "reasoning (string explaining the plan)."
+    "reasoning (string explaining the plan). "
+    "Include research in agentsRequired/sequence only for questions needing fresh public web facts; "
+    "omit research for greetings and normal relationship/book chat."
 )

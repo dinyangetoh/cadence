@@ -123,9 +123,10 @@ async def _stream_graph_to_sse(
     stream_input: CadenceState | Command[Any],
     full_config: dict[str, Any],
     run_id: str,
-) -> tuple[dict[str, Any] | None, bool]:
+) -> tuple[dict[str, Any] | None, bool, list[dict[str, str]]]:
     out: dict[str, Any] | None = None
     hitl_interrupted = False
+    timeline: list[dict[str, str]] = []
     async for item in graph.astream(stream_input, config=full_config, stream_mode=["updates", "values"]):
         parsed = _normalize_astream_item(item)
         if parsed is None:
@@ -145,6 +146,8 @@ async def _stream_graph_to_sse(
                 if node_name == "__interrupt__":
                     continue
                 label = _label_for_graph_node(str(node_name))
+                entry = {"node": str(node_name), "at": now}
+                timeline.append(entry)
                 await emit(
                     run_id,
                     "node_end",
@@ -153,7 +156,7 @@ async def _stream_graph_to_sse(
         elif mode == "values" and chunk is not None:
             if isinstance(chunk, Mapping):
                 out = dict(chunk)
-    return out, hitl_interrupted
+    return out, hitl_interrupted, timeline
 
 
 async def _finalize_graph_invocation(
@@ -222,6 +225,7 @@ async def _finalize_graph_invocation(
         {
             "response": resp_display or None,
             "run_id": run_id,
+            "langsmith_run_id": str(trace_run_id),
             "langsmith_run_url": ls_url,
             "cost_usd": cost_usd,
             "quality_score": out.get("quality_score"),
@@ -239,6 +243,7 @@ async def _finalize_graph_invocation(
     await close_run(run_id)
     result = dict(out)
     result["langsmith_run_url"] = ls_url
+    result["langsmith_run_id"] = str(trace_run_id)
     result["cost_usd"] = cost_usd
     return result
 
@@ -278,10 +283,11 @@ async def resume_agent_graph(
     cmd = Command(resume=resume_value)
     hitl_interrupted = False
     out: dict[str, Any] | None = None
+    node_timeline: list[dict[str, str]] = []
     actual_cost = 0.0
     try:
         with get_openai_callback() as cb:
-            out, hitl_interrupted = await _stream_graph_to_sse(
+            out, hitl_interrupted, node_timeline = await _stream_graph_to_sse(
                 graph=graph, stream_input=cmd, full_config=full_config, run_id=run_id
             )
             if hitl_interrupted:
@@ -316,6 +322,7 @@ async def resume_agent_graph(
         valkey=valkey,
         s=s,
     )
+    result["node_timeline"] = node_timeline
     log.info(
         "graph_resume_complete",
         duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000),
@@ -357,9 +364,11 @@ async def invoke_agent_graph(
     await emit(run_id, "node_start", {"node": "graph", "at": t0.isoformat()})
     out: dict[str, Any] | None = None
     hitl_interrupted = False
+    node_timeline: list[dict[str, str]] = []
+    actual_cost = 0.0
     try:
         with get_openai_callback() as cb:
-            out, hitl_interrupted = await _stream_graph_to_sse(
+            out, hitl_interrupted, node_timeline = await _stream_graph_to_sse(
                 graph=graph,
                 stream_input=state,
                 full_config=full_config,
@@ -397,6 +406,7 @@ async def invoke_agent_graph(
         valkey=valkey,
         s=s,
     )
+    result["node_timeline"] = node_timeline
     log.info(
         "graph_run_complete",
         duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000),

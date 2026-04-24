@@ -8,6 +8,7 @@ import { getSession } from "next-auth/react";
 
 import type { components } from "@/lib/api-types";
 import type { NestPersonInteractionRow } from "@/lib/nestContract";
+import type { TraceDetail, TraceListItem } from "@/lib/tracesContract";
 import { apiBase } from "@/lib/clientConfig";
 import { clearSession } from "@/lib/session";
 
@@ -51,7 +52,7 @@ async function signOutClient(): Promise<void> {
 
 export const cadenceApi = createApi({
   reducerPath: "cadenceApi",
-  tagTypes: ["Thread", "Message", "Person", "Commitment", "Brief", "Settings"],
+  tagTypes: ["Thread", "Message", "Person", "Commitment", "Brief", "Settings", "Trace"],
   baseQuery: async (args, api, extraOptions) => {
     const result = await rawBaseQuery(args, api, extraOptions);
     if (result.error && isUnauthorized(result.error)) {
@@ -93,6 +94,7 @@ export const cadenceApi = createApi({
       invalidatesTags: (_r, _e, arg) => [
         { type: "Message", id: arg.thread_id },
         { type: "Thread", id: "LIST" },
+        { type: "Trace", id: "LIST" },
       ],
     }),
     resumeAgent: build.mutation<{ run_id: string; stream_url: string }, { thread_id: string; resume: boolean }>({
@@ -104,6 +106,7 @@ export const cadenceApi = createApi({
       invalidatesTags: (_r, _e, arg) => [
         { type: "Message", id: arg.thread_id },
         { type: "Thread", id: "LIST" },
+        { type: "Trace", id: "LIST" },
       ],
     }),
     confirmPendingCommit: build.mutation<void, { token: string; accept: boolean }>({
@@ -198,6 +201,14 @@ export const cadenceApi = createApi({
       }),
       invalidatesTags: [{ type: "Settings", id: "MODELS" }],
     }),
+    listTraces: build.query<TraceListItem[], void>({
+      query: () => "/traces",
+      providesTags: [{ type: "Trace" as const, id: "LIST" }],
+    }),
+    getTrace: build.query<TraceDetail, string>({
+      query: (id) => `/traces/${id}`,
+      providesTags: (_r, _e, id) => [{ type: "Trace" as const, id }],
+    }),
   }),
 });
 
@@ -221,4 +232,6 @@ export const {
   useGoogleCalendarStartMutation,
   useGetModelOverridesQuery,
   usePatchModelOverridesMutation,
+  useListTracesQuery,
+  useGetTraceQuery,
 } = cadenceApi;

@@ -15,6 +15,7 @@ import { InteractionsModule } from "./interactions/InteractionsModule";
 import { PeopleModule } from "./people/PeopleModule";
 import { SettingsModule } from "./settings/SettingsModule";
 import { TelegramModule } from "./telegram/TelegramModule";
+import { TracesModule } from "./traces/TracesModule";
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { TelegramModule } from "./telegram/TelegramModule";
     BriefsModule,
     CalendarModule,
     TelegramModule,
+    TracesModule,
   ],
 })
 export class AppModule {}

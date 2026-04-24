@@ -2,19 +2,13 @@ import type { TimelineEntry, TraceFinalPayload } from "./traceTypes";
 
 export type { TimelineEntry, TraceFinalPayload } from "./traceTypes";
 
-export function TracePanel(props: { timeline: TimelineEntry[]; finalPayload: TraceFinalPayload | null }) {
+function TracePanelInner(props: { timeline: TimelineEntry[]; finalPayload: TraceFinalPayload | null }) {
   const { timeline, finalPayload } = props;
-  if (timeline.length === 0 && !finalPayload) return null;
-
   const plan = finalPayload?.execution_plan;
   const err = finalPayload?.error;
 
   return (
-    <details className="mt-3 rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-surface px-4 py-3.5 text-xs text-cadence-muted open:border-cadence-border" open={!!err}>
-      <summary className="cursor-pointer text-[0.82rem] font-semibold text-cadence-text">
-        Run trace {plan?.primaryIntent ? `· ${plan.primaryIntent}` : ""}
-      </summary>
-
+    <>
       {timeline.length > 0 && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {timeline.map((t, i) => (
@@ -89,6 +83,45 @@ export function TracePanel(props: { timeline: TimelineEntry[]; finalPayload: Tra
           ) : null}
         </>
       ) : null}
+    </>
+  );
+}
+
+const shellClass =
+  "rounded-[var(--radius-cadence)] border border-cadence-border bg-cadence-surface px-4 py-3.5 text-xs text-cadence-muted";
+
+export function TracePanel(props: {
+  timeline: TimelineEntry[];
+  finalPayload: TraceFinalPayload | null;
+  variant?: "collapsible" | "static";
+}) {
+  const { timeline, finalPayload, variant = "collapsible" } = props;
+  if (timeline.length === 0 && !finalPayload) return null;
+
+  const plan = finalPayload?.execution_plan;
+  const err = finalPayload?.error;
+  const title = (
+    <>
+      Run trace {plan?.primaryIntent ? `· ${plan.primaryIntent}` : ""}
+    </>
+  );
+
+  if (variant === "static") {
+    return (
+      <div className={shellClass}>
+        <div className="text-[0.82rem] font-semibold text-cadence-text">{title}</div>
+        <TracePanelInner timeline={timeline} finalPayload={finalPayload} />
+      </div>
+    );
+  }
+
+  return (
+    <details
+      className={`mt-3 ${shellClass} open:border-cadence-border`}
+      open={!!err}
+    >
+      <summary className="cursor-pointer text-[0.82rem] font-semibold text-cadence-text">{title}</summary>
+      <TracePanelInner timeline={timeline} finalPayload={finalPayload} />
     </details>
   );
 }

@@ -21,6 +21,7 @@ model User {
   settings UserSettings?
   people       Person[]
   chat_threads ChatThread[]
+  agentRuns AgentRun[]
 
   @@map("users")
 }
@@ -148,4 +149,27 @@ model DailyBrief {
 
   @@unique([user_id, day], map: "uq_daily_brief_user_day")
   @@map("daily_briefs")
+}
+
+model AgentRun {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String    @db.Uuid
+  channel            String    @db.VarChar(32)
+  correlation_id    String    @map("correlation_id") @db.VarChar(64)
+  langsmith_run_id   String?   @map("langsmith_run_id") @db.VarChar(128)
+  langsmith_run_url  String?   @map("langsmith_run_url")
+  execution_plan     Json?     @map("execution_plan")
+  started_at         DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finished_at        DateTime? @map("finished_at") @db.Timestamptz
+  cost_usd           Decimal?  @map("cost_usd") @db.Decimal(12, 6)
+  quality_score      Decimal?  @map("quality_score") @db.Decimal(4, 2)
+  judge_score        Decimal?  @map("judge_score") @db.Decimal(5, 4)
+  judge_feedback     String?   @map("judge_feedback")
+  judge_payload      Json?     @map("judge_payload")
+  status             String    @default("running") @db.VarChar(32)
+  node_timeline      Json?     @map("node_timeline")
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("agent_runs")
 }

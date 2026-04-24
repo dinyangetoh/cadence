@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -75,16 +76,24 @@ async def run_daily_brief_for_user(
         )
         qs = out.get("quality_score")
         js = out.get("judge_score")
+        nt = out.get("node_timeline")
+        node_timeline: list[dict[str, Any]] | None = nt if isinstance(nt, list) else None
+        ls_id = out.get("langsmith_run_id")
+        langsmith_run_id = str(ls_id)[:128] if ls_id else None
+
         ar = AgentRun(
             user_id=user_id,
             channel="cron_brief",
             correlation_id=run_id,
+            langsmith_run_id=langsmith_run_id,
+            langsmith_run_url=out.get("langsmith_run_url"),
             execution_plan=out.get("execution_plan"),
             cost_usd=Decimal(str(out.get("cost_usd") or 0)),
             quality_score=Decimal(str(qs)) if qs is not None else None,
             judge_score=Decimal(str(js)) if js is not None else None,
             judge_feedback=out.get("judge_feedback"),
             judge_payload=out.get("judge_payload"),
+            node_timeline=node_timeline,
             status="completed",
             finished_at=dt.datetime.now(dt.UTC),
         )

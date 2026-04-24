@@ -196,6 +196,7 @@ class AgentRun(SQLModel, table=True):
     judge_feedback: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     judge_payload: dict | None = Field(default=None, sa_column=Column(JSONB, nullable=True))
     status: str = Field(default="running", sa_column=Column(String(32), server_default="running"))
+    node_timeline: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSONB, nullable=True))
 
 
 class AgentStep(SQLModel, table=True):

@@ -20,6 +20,10 @@ from shared.models_registry import ModelRegistry, parse_model_overrides
 
 _NS = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
+# Only recall prior turns whose embedding is meaningfully close to the current message.
+# pgvector cosine_distance: 0 = identical, 1 = orthogonal (for normalised OpenAI embeddings).
+_RECALL_DISTANCE_THRESHOLD = 0.5
+
 _GENERIC_NAME_DENY = frozenset(
     {
         "boyfriend",
@@ -212,6 +216,7 @@ async def memory_node(state: CadenceState, config: RunnableConfig) -> dict[str, 
             .where(
                 EmbeddingRow.user_id == uid,
                 EmbeddingRow.source_id != turn_id,
+                EmbeddingRow.embedding.cosine_distance(vec) < _RECALL_DISTANCE_THRESHOLD,
             )
             .order_by(EmbeddingRow.embedding.cosine_distance(vec))
             .limit(4)

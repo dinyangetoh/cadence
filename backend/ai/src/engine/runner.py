@@ -257,6 +257,11 @@ async def resume_agent_graph(
 ) -> dict[str, Any]:
     s = get_settings()
     overrides = await load_model_overrides(db, user_id)
+    structlog.contextvars.bind_contextvars(
+        correlation_id=run_id,
+        user_id=str(user_id),
+        channel=channel,
+    )
     full_config, trace_run_id = _build_invoke_config(
         s=s,
         langgraph_thread_id=langgraph_thread_id,
@@ -267,7 +272,9 @@ async def resume_agent_graph(
         overrides=overrides,
         channel=channel,
     )
-    await emit(run_id, "node_start", {"node": "graph", "at": dt.datetime.now(dt.UTC).isoformat()})
+    t0 = dt.datetime.now(dt.UTC)
+    log.info("graph_resume_start", channel=channel, thread_id=langgraph_thread_id)
+    await emit(run_id, "node_start", {"node": "graph", "at": t0.isoformat()})
     cmd = Command(resume=resume_value)
     hitl_interrupted = False
     out: dict[str, Any] | None = None
@@ -296,8 +303,9 @@ async def resume_agent_graph(
     if hitl_interrupted:
         await emit(run_id, "done", {})
         await close_run(run_id)
+        log.info("graph_resume_hitl_pause", duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000))
         return {"__hitl_pending__": True}
-    return await _finalize_graph_invocation(
+    result = await _finalize_graph_invocation(
         run_id=run_id,
         trace_run_id=trace_run_id,
         user_id=user_id,
@@ -308,6 +316,12 @@ async def resume_agent_graph(
         valkey=valkey,
         s=s,
     )
+    log.info(
+        "graph_resume_complete",
+        duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000),
+        cost_usd=result.get("cost_usd"),
+    )
+    return result
 
 
 async def invoke_agent_graph(
@@ -323,6 +337,11 @@ async def invoke_agent_graph(
     s = get_settings()
     overrides = await load_model_overrides(db, user_id)
     ch = state.get("channel")
+    structlog.contextvars.bind_contextvars(
+        correlation_id=run_id,
+        user_id=str(user_id),
+        channel=ch or "unknown",
+    )
     full_config, trace_run_id = _build_invoke_config(
         s=s,
         langgraph_thread_id=langgraph_thread_id,
@@ -333,7 +352,9 @@ async def invoke_agent_graph(
         overrides=overrides,
         channel=ch,
     )
-    await emit(run_id, "node_start", {"node": "graph", "at": dt.datetime.now(dt.UTC).isoformat()})
+    t0 = dt.datetime.now(dt.UTC)
+    log.info("graph_run_start", channel=ch or "unknown", thread_id=langgraph_thread_id)
+    await emit(run_id, "node_start", {"node": "graph", "at": t0.isoformat()})
     out: dict[str, Any] | None = None
     hitl_interrupted = False
     try:
@@ -360,11 +381,12 @@ async def invoke_agent_graph(
     if hitl_interrupted:
         await emit(run_id, "done", {})
         await close_run(run_id)
+        log.info("graph_run_hitl_pause", duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000))
         return {"__hitl_pending__": True}
 
     if not isinstance(out, dict):
         out = {}
-    return await _finalize_graph_invocation(
+    result = await _finalize_graph_invocation(
         run_id=run_id,
         trace_run_id=trace_run_id,
         user_id=user_id,
@@ -375,3 +397,11 @@ async def invoke_agent_graph(
         valkey=valkey,
         s=s,
     )
+    log.info(
+        "graph_run_complete",
+        duration_ms=round((dt.datetime.now(dt.UTC) - t0).total_seconds() * 1000),
+        cost_usd=result.get("cost_usd"),
+        quality_score=out.get("quality_score"),
+        judge_score=out.get("judge_score"),
+    )
+    return result

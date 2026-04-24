@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
+import structlog
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
@@ -55,4 +56,5 @@ async def get_current_user(
     user = r.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    structlog.contextvars.bind_contextvars(user_id=str(user.id))
     return user

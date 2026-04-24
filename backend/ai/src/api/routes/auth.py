@@ -63,6 +63,7 @@ async def signup(
         refresh_token=create_refresh_token(user.id, jti),
     )
     set_auth_cookies(response, out.access_token, out.refresh_token)
+    log.info("auth_signup", user_id=str(user.id))
     return out
 
 
@@ -91,6 +92,7 @@ async def token(
         refresh_token=create_refresh_token(user.id, jti),
     )
     set_auth_cookies(response, out.access_token, out.refresh_token)
+    log.info("auth_login", user_id=str(user.id))
     return out
 
 
@@ -124,10 +126,12 @@ async def refresh_token_route(
         refresh_token=create_refresh_token(uid, new_jti),
     )
     set_auth_cookies(response, out.access_token, out.refresh_token)
+    log.info("auth_token_refresh", user_id=str(uid))
     return out
 
 
 @router.post("/logout")
 async def logout(response: Response):
     clear_auth_cookies(response)
+    log.info("auth_logout")
     return {"ok": True}

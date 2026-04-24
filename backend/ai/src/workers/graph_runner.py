@@ -6,7 +6,7 @@ import json
 import aiobotocore.session
 import structlog
 
-from shared.langgraph_runtime import build_langgraph_stack
+from shared.graph_factory import build_langgraph_stack
 from shared.observability import apply_langsmith_env, configure_logging
 from shared.settings import get_settings
 from shared.valkey import ValkeyClient

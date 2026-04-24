@@ -11,9 +11,9 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.cookie_auth import clear_auth_cookies, set_auth_cookies
 from api.deps import COOKIE_REFRESH, get_valkey
-from api.security import create_access_token, create_refresh_token, decode_refresh_token
+from auth.cookies import clear_auth_cookies, set_auth_cookies
+from auth.jwt import create_access_token, create_refresh_token, decode_refresh_token
 from db.models import User, UserSettings
 from db.session import get_db
 

@@ -10,9 +10,9 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from engine.sse import emit
-from graph.book_context import build_book_view
-from graph.companion_tools import build_companion_tool_list
+from graph.relationship_context import build_book_view
 from graph.state import CadenceState, user_message
+from graph.tools.registry import build_companion_tool_list
 from prompts.companion import companion_system
 from prompts.intelligence import brief_shape_ok
 from shared.models_registry import ModelRegistry, parse_model_overrides

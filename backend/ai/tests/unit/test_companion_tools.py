@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from graph.companion_tools import (
+from graph.tools.registry import (
     book_mutation_heuristic,
     explicit_commitment_request,
     primary_intent_suggests_book_tools,

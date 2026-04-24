@@ -13,7 +13,7 @@ from api.routes.internal_invoke import router as internal_invoke_router
 from api.routes.telegram import router as telegram_router
 from api.routes.transcribe import router as transcribe_router
 from engine import sse as sse_bus
-from shared.langgraph_runtime import build_langgraph_stack
+from shared.graph_factory import build_langgraph_stack
 from shared.observability import apply_langsmith_env
 from shared.settings import get_settings
 from shared.valkey import ValkeyClient

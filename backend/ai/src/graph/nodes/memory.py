@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 
 from db.models import EmbeddingRow, Person
 from db.repos.people import find_person_by_name_ci
-from graph.book_context import build_book_view
+from graph.relationship_context import build_book_view
 from graph.state import CadenceState
 from prompts.memory import PEOPLE_EXTRACTION_SYSTEM
 from shared.models_registry import ModelRegistry, parse_model_overrides

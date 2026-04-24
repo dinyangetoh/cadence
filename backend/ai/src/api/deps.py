@@ -8,7 +8,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.security import decode_access_token
+from auth.jwt import decode_access_token
 from db.models import User
 from db.session import get_db
 from shared.valkey import ValkeyClient

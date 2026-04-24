@@ -13,7 +13,7 @@ from db.session import get_session_factory
 from engine.runner import invoke_agent_graph
 from graph.state import CadenceState
 from shared.settings import Settings
-from workers.sqs_util import parse_sqs_body
+from workers.sqs import parse_sqs_body
 
 log = structlog.get_logger()
 
